@@ -15,6 +15,8 @@ import com.titaniumPolitics.game.core.GameEngine
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.NonPlayerAgent
+import com.titaniumPolitics.game.core.DowntimeTalkInstrumentation
+import com.titaniumPolitics.game.core.ENABLE_HEADLESS_PERFORMANCE_PROFILING
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.ReadOnly.const
 import com.titaniumPolitics.game.core.RequestInstrumentation
@@ -60,6 +62,7 @@ class TestEntryClass : ApplicationAdapter() {
     fun runFor2Days() {
         println("Working Directory = " + System.getProperty("user.dir"))
         RequestInstrumentation.start()
+        DowntimeTalkInstrumentation.start()
         gState = Json.Default.decodeFromString(
             GameState.serializer(), File("../assets/json/init.json").readText()
         ).also {
@@ -77,7 +80,10 @@ class TestEntryClass : ApplicationAdapter() {
         gState.onStart.forEach { it() }
         val engine = GameEngine(gState)
         observeMeetingOutcomes(gState)
-        engine.runUntil(2)
+        val firstPhaseElapsed = engine.runUntil(2)
+        if (ENABLE_HEADLESS_PERFORMANCE_PROFILING) {
+            engine.printInferenceDecisionTimingReport("days-0-to-2", firstPhaseElapsed)
+        }
 
         val fName = gState.dump()
         gState = Json.decodeFromString(
@@ -90,9 +96,14 @@ class TestEntryClass : ApplicationAdapter() {
         }
         val engine2 = GameEngine(gState)
         observeMeetingOutcomes(gState)
-        engine2.runUntil(5)
+        val secondPhaseElapsed = engine2.runUntil(5)
+        if (ENABLE_HEADLESS_PERFORMANCE_PROFILING) {
+            engine2.printInferenceDecisionTimingReport("days-2-to-5", secondPhaseElapsed)
+        }
         reportMeetingOutcomes()
         RequestInstrumentation.writeReport(File(gState.workingDirectory))
+        DowntimeTalkInstrumentation.writeReport(File(gState.workingDirectory))
+        Gdx.app.exit()
     }
 
     private fun meetingMetricKey(meeting: Meeting): String =
@@ -172,7 +183,8 @@ class TestEntryClass : ApplicationAdapter() {
         }
     }
 
-    fun GameEngine.runUntil(days: Int) {
+    fun GameEngine.runUntil(days: Int): Long {
+        val runStarted = if (ENABLE_HEADLESS_PERFORMANCE_PROFILING) System.nanoTime() else 0L
         //Start the game.
         Logger.write("Game started. Time: ${gameState.time}. Starting main loop.", Logger.LogLevel.INFO)
         //Main loop
@@ -182,6 +194,12 @@ class TestEntryClass : ApplicationAdapter() {
             if (gameState.time % 1440 == 0)
                 gState.dump(directory + "/data" + gState.time + ".json")
         }
+        if (ENABLE_HEADLESS_PERFORMANCE_PROFILING) {
+            val elapsed = System.nanoTime() - runStarted
+            println("HEADLESS_RUN_UNTIL days=$days elapsedMs=${elapsed / 1_000_000.0}")
+            return elapsed
+        }
+        return 0L
     }
 
     val missedMeetings = hashSetOf<String>()

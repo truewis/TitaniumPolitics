@@ -72,6 +72,24 @@ class AgendaSupportPlannerTest {
                 knownTo.add(report)
             }
             state.addInformation(info)
+            val reportCharacter = state.characters[report]!!
+            positivePredictions.forEach { prediction ->
+                assertEquals(
+                    prediction.agenda.effectivityEvaluation(
+                        state,
+                        prediction.meeting,
+                        info,
+                        reportCharacter
+                    ).effectivity,
+                    prediction.agenda.effectivityScore(
+                        state,
+                        prediction.meeting,
+                        info,
+                        reportCharacter
+                    ),
+                    1e-12
+                )
+            }
 
             val positivePrediction = positivePredictions
                 .firstOrNull {

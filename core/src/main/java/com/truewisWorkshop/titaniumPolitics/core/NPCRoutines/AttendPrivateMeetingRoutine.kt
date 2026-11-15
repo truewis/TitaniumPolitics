@@ -17,7 +17,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 class AttendPrivateMeetingRoutine(
     val toWho: String? = null, val agenda: MeetingAgenda? = null,
-    val scheduledMeetingName: String? = null
+    val scheduledMeetingName: String? = null,
+    val talkOrigin: String? = null
 ) : MeetingRoutine() {
     init {
         priority = PRIORITY_MEETING
@@ -175,6 +176,7 @@ class AttendPrivateMeetingRoutine(
             //Note: This character can interfere with the meeting if it is already ongoing.
             Talk(name, place, this).apply {
                 injectParent(gState)
+                isDowntimeTalk = talkOrigin == "downtime"
                 if (isValid()) {
                     hasAttended = true
                     return this

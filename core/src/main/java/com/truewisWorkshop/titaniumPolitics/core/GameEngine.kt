@@ -32,6 +32,10 @@ class GameEngine(val gameState: GameState) {
     //Let UI or other monitors to come in and read gamestate.
     var onObserverCall = arrayListOf<(GameState) -> Unit>()
     private val backgroundAgentInference = BackgroundAgentInference()
+    private var agentDecisionCalls = 0L
+    private var agentDecisionNanos = 0L
+    private var meetingDecisionCalls = 0L
+    private var meetingDecisionNanos = 0L
 
 
     init {
@@ -96,6 +100,29 @@ class GameEngine(val gameState: GameState) {
         {
             yearlyProgression()
         }
+    }
+
+    internal fun printInferenceDecisionTimingReport(label: String, phaseElapsedNanos: Long) {
+        if (!ENABLE_HEADLESS_PERFORMANCE_PROFILING) return
+
+        val meetingShare = if (agentDecisionNanos == 0L) {
+            0.0
+        } else {
+            100.0 * meetingDecisionNanos / agentDecisionNanos
+        }
+        val phaseShare = if (phaseElapsedNanos == 0L) {
+            0.0
+        } else {
+            100.0 * meetingDecisionNanos / phaseElapsedNanos
+        }
+        println(
+            "AGENT_DECISION_WALL label=$label calls=$agentDecisionCalls " +
+                "allMs=${agentDecisionNanos / 1_000_000.0} " +
+                "meetingCalls=$meetingDecisionCalls " +
+                "meetingMs=${meetingDecisionNanos / 1_000_000.0} " +
+                "meetingPctOfDecisionWall=$meetingShare meetingPctOfPhase=$phaseShare"
+        )
+        backgroundAgentInference.printDecisionTimingReport(label)
     }
 
     private fun yearlyProgression() {
@@ -184,8 +211,22 @@ class GameEngine(val gameState: GameState) {
         } else {
             val agent = gameState.nonPlayerAgents[char.name]
                 ?: throw Exception("Non player character ${char.name} does not have a nonPlayerAgent.")
-            action = backgroundAgentInference.chooseAction(gameState, char.name) {
-                agent.chooseAction()
+            val isMeetingDecision = ENABLE_HEADLESS_PERFORMANCE_PROFILING && char.currentMeeting != null
+            val decisionStarted = if (ENABLE_HEADLESS_PERFORMANCE_PROFILING) System.nanoTime() else 0L
+            try {
+                action = backgroundAgentInference.chooseAction(gameState, char.name) {
+                    agent.chooseAction()
+                }
+            } finally {
+                if (ENABLE_HEADLESS_PERFORMANCE_PROFILING) {
+                    val elapsed = System.nanoTime() - decisionStarted
+                    agentDecisionCalls++
+                    agentDecisionNanos += elapsed
+                    if (isMeetingDecision) {
+                        meetingDecisionCalls++
+                        meetingDecisionNanos += elapsed
+                    }
+                }
             }
             action.injectParent(gameState)
             if (action.javaClass.simpleName !in actionList)

@@ -6,8 +6,10 @@ import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.MutualityMatrix
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.DowntimeTalkInstrumentation
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 //Talk is considered as an on-the-fly meeting.
@@ -17,6 +19,9 @@ data class Talk(
     override val sbjCharacter: String, override val tgtPlace: String,
     var who: String
 ) : GameAction() {
+    @Transient
+    var isDowntimeTalk = false
+
     constructor(sbjCharacter: String, tgtPlace: String, who: String, gameState: GameState) : this(
         sbjCharacter,
         tgtPlace,
@@ -59,6 +64,15 @@ data class Talk(
         //Only add to known characters if directly talking to the player.
         if (who == parent.playerName) {
             parent.knownCharactersToPlayer += sbjCharacter
+        }
+        parent.characters[sbjCharacter]!!.currentMeeting?.let { meeting ->
+            DowntimeTalkInstrumentation.recordTalk(
+                parent.time,
+                meeting,
+                sbjCharacter,
+                who,
+                isDowntimeTalk
+            )
         }
     }
 

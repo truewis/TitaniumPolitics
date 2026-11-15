@@ -143,29 +143,30 @@ object AgendaSupportPlanner {
         predictions: List<PredictedAgendaSupport>
     ): List<String> {
         val character = state.characters[characterName] ?: return emptyList()
+        val knownInformation = state.informations.entries
+            .asSequence()
+            .filter { (_, info) -> characterName in info.knownTo }
+            .map { (key, info) -> key to info }
+            .toList()
         val recommended = linkedSetOf<String>()
         predictions.forEach { prediction ->
-            val candidates = state.informations.filter { (_, info) ->
-                characterName in info.knownTo
-            }.mapNotNull { (key, info) ->
-                val effectivity = prediction.agenda.effectivity(
+            var bestKey: String? = null
+            var bestEffectivity = 0.0
+            knownInformation.forEach { (key, info) ->
+                val effectivity = prediction.agenda.effectivityScore(
                     state,
                     prediction.meeting,
                     info,
                     character
-                ).first
-                if (if (prediction.support) effectivity > 0.0 else effectivity < 0.0) {
-                    key to effectivity
-                } else {
-                    null
+                )
+                if ((prediction.support && effectivity > bestEffectivity) ||
+                    (!prediction.support && effectivity < bestEffectivity)
+                ) {
+                    bestKey = key
+                    bestEffectivity = effectivity
                 }
             }
-            val best = if (prediction.support) {
-                candidates.maxByOrNull { it.second }
-            } else {
-                candidates.minByOrNull { it.second }
-            }
-            best?.first?.let(recommended::add)
+            bestKey?.let(recommended::add)
         }
         return recommended.toList()
     }
@@ -182,6 +183,13 @@ object AgendaSupportPlanner {
     ): AgendaEvidenceNeed? {
         val character = state.characters[characterName] ?: return null
         val lifetime = ReadOnly.const("InfoLifetime")
+        val freshInformationNeeds = state.informations.values
+            .asSequence()
+            .filter {
+                characterName in it.knownTo &&
+                    (lifetime <= 0.0 || it.life / lifetime >= FRESH_INFO_THRESHOLD)
+            }
+            .mapTo(hashSetOf()) { AgendaEvidenceNeed(it.tgtPlace, it.type) }
 
         predictions.forEach { prediction ->
             val requestAction = prediction.agenda.attachedRequest?.action
@@ -209,13 +217,7 @@ object AgendaSupportPlanner {
             }
 
             needs.forEach { need ->
-                val hasFreshInformation = state.informations.values.any { info ->
-                    characterName in info.knownTo &&
-                        info.type == need.informationType &&
-                        info.tgtPlace == need.targetPlace &&
-                        (lifetime <= 0.0 || info.life / lifetime >= FRESH_INFO_THRESHOLD)
-                }
-                if (hasFreshInformation) return@forEach
+                if (need in freshInformationNeeds) return@forEach
 
                 val action = Examine(characterName, need.targetPlace, need.informationType).apply {
                     injectParent(state)

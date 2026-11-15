@@ -61,6 +61,20 @@ data class MeetingAgenda(
         Pair(it.effectivity, it.speechReason)
     }
 
+    internal fun effectivityScore(
+        parent: GameState,
+        meeting: Meeting,
+        info: Information,
+        sbjCharObj: Character
+    ): Double {
+        val rawEffectivity = calculateEffectivity(parent, meeting, info, sbjCharObj).first
+        if (rawEffectivity == 0.0) return 0.0
+        return rawEffectivity *
+            sourceConfidence(parent, meeting, info) *
+            informationFreshness(info) *
+            repetitionFactor(repetitionCount(parent, info))
+    }
+
     fun effectivityEvaluation(
         parent: GameState,
         meeting: Meeting,

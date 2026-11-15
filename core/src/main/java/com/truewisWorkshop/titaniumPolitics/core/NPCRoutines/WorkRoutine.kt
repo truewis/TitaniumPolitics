@@ -55,7 +55,6 @@ class WorkRoutine(var workplace: String) : Routine() {
     }
 
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
-
         //If work hours are over, rest. Also, if the character is too hungry, thirsty, or sick, rest. (Which is checked earlier.)
         if (!isWorkCondition(name, place, workplace, gState))
             return success()
@@ -111,36 +110,53 @@ class WorkRoutine(var workplace: String) : Routine() {
             }
         }
 
+        val canSearchForSuspects = character.division?.name == "safety" &&
+            "soldier" in character.trait &&
+            !failedSubroutineTypes.contains(ArrestRoutine::class.java.simpleName)
+        val safetyMembers = if (canSearchForSuspects) {
+            gState.parties["safety"]?.members ?: emptySet()
+        } else {
+            emptySet()
+        }
+        val hatedThreshold = if (canSearchForSuspects) {
+            constInt("ArrestHatedThreshold").toDouble()
+        } else {
+            0.0
+        }
         //2b. Arrest criminals - only if I am in the safety division and has soldier trait
-        if (character.division?.name == "safety" && "soldier" in character.trait) {
-            if (!failedSubroutineTypes.contains(ArrestRoutine::class.java.simpleName)) {
-                val safetyMembers = gState.parties["safety"]?.members ?: emptySet()
-                val hatedThreshold = constInt("ArrestHatedThreshold").toDouble()
-                val suspectName = gState.characters.values
-                    .filter { suspect ->
-                        !suspect.isUnconscious &&
-                            suspect.name != name &&
-                            suspect.name !in safetyMembers
-                    }
-                    .firstOrNull { suspect ->
-                        val hasIllegalInfo = gState.informations.values.any { info ->
-                            name in info.knownTo &&
-                                info.action is UnofficialResourceTransfer &&
-                                info.tgtCharacter == suspect.name
-                        }
-                        val isHatedByDivision = safetyMembers.isNotEmpty() &&
-                            safetyMembers.map { member -> gState.getMutuality(member, suspect.name) }
-                                .average() < hatedThreshold
-                        hasIllegalInfo || isHatedByDivision
-                    }?.name
-                if (suspectName != null && subroutines.none { it is ArrestRoutine && it.suspect == suspectName }) {
-                    Logger.write(
-                        "$name is going to arrest $suspectName",
-                        Logger.LogLevel.ACTION_VERBOSE
-                    )
-                    candidates += Pair({ ArrestRoutine(suspectName) }, PRIORITY_WORK + 7000)
+        val knownIllegalTargets = if (canSearchForSuspects) {
+            gState.informations.values
+                .asSequence()
+                .filter { name in it.knownTo && it.action is UnofficialResourceTransfer }
+                .mapNotNull { it.tgtCharacter }
+                .toHashSet()
+        } else {
+            emptySet()
+        }
+        val suspectName = if (canSearchForSuspects) {
+            gState.characters.values.firstOrNull { suspect ->
+                if (suspect.isUnconscious ||
+                    suspect.name == name ||
+                    suspect.name in safetyMembers
+                ) return@firstOrNull false
+                if (suspect.name in knownIllegalTargets) return@firstOrNull true
+                if (safetyMembers.isEmpty()) return@firstOrNull false
+
+                var mutualityTotal = 0.0
+                for (member in safetyMembers) {
+                    mutualityTotal += gState.getMutuality(member, suspect.name)
                 }
-            }
+                mutualityTotal / safetyMembers.size < hatedThreshold
+            }?.name
+        } else {
+            null
+        }
+        if (suspectName != null && subroutines.none { it is ArrestRoutine && it.suspect == suspectName }) {
+            Logger.write(
+                "$name is going to arrest $suspectName",
+                Logger.LogLevel.ACTION_VERBOSE
+            )
+            candidates += Pair({ ArrestRoutine(suspectName) }, PRIORITY_WORK + 7000)
         }
 
         //3. If missed a conference - urgency is high because the meeting is already happening
@@ -540,6 +556,7 @@ class WorkRoutine(var workplace: String) : Routine() {
             val agendaEvidenceNeedsPreparation =
                 predictedInfoKeys.any { it !in character.preparedInfoKeys }
             val lastPreparedAt = gState.informations.values
+                .asSequence()
                 .filter {
                     it.author == character.name &&
                         it.type == InformationType.ACTION &&
@@ -549,9 +566,10 @@ class WorkRoutine(var workplace: String) : Routine() {
             val periodicPreparationDue = lastPreparedAt == null ||
                 gState.time - lastPreparedAt >= 2 * ReadOnly.constInt("lengthOfDay")
             val meetingIsStarting = gState.scheduledMeetings.values.any {
+                if (name !in it.scheduledCharacters) return@any false
                 val eta = gState.places[it.place]!!.shortestPathAndTimeTo(place, name)?.second
                     ?: return@any false
-                name in it.scheduledCharacters && it.isValidTimeToStart(gState.time + eta)
+                it.isValidTimeToStart(gState.time + eta)
             }
             val shouldPrepare = agendaEvidenceNeedsPreparation ||
                 (periodicPreparationDue && !meetingIsStarting && try_prepare_info == 0)

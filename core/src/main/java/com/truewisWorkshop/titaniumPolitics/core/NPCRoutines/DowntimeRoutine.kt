@@ -51,7 +51,7 @@ class DowntimeRoutine(var workplace: String? = null) : Routine() {
                 if (potentialTalkTargets.isNotEmpty()) {
                     val target = potentialTalkTargets.random()
                     triedTalkingRecently.add(target)
-                    return AttendPrivateMeetingRoutine(target)
+                    return AttendPrivateMeetingRoutine(target, talkOrigin = "downtime")
                 }
             }
 

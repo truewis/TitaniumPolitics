@@ -2,6 +2,7 @@ package com.titaniumPolitics.game.core.gameActions
 
 import com.badlogic.gdx.math.MathUtils.clamp
 import com.titaniumPolitics.game.core.AgendaType
+import com.titaniumPolitics.game.core.DowntimeTalkInstrumentation
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.MutualityMatrix
@@ -113,7 +114,15 @@ data class AddInfo(
             }
         }
         meeting.resolveAgendasByPersuasiveness(parent)
+        val newlyInformed = meeting.currentCharacters - parent.informations[infoKey]!!.knownTo
         parent.informations[infoKey]!!.knownTo.addAll(meeting.currentCharacters)
+        DowntimeTalkInstrumentation.recordSharedInformation(
+            parent.time,
+            meeting,
+            sbjCharacter,
+            infoKey,
+            newlyInformed
+        )
         super.execute()
     }
 
