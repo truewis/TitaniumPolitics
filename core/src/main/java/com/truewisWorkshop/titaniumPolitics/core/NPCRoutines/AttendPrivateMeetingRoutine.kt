@@ -212,11 +212,29 @@ class AttendPrivateMeetingRoutine(
                     ch.key
                 )
             }
-            if (gState.getMutuality(
-                    name,
-                    enemy.key
-                ) < ReadOnly.const("EnemyMutualityThreshold")
-            )
+            val baseDenounceThreshold = ReadOnly.const("EnemyMutualityThreshold")
+            val privateMeeting = gState.characters[name]?.currentMeeting
+                ?.takeIf { it.type == Meeting.MeetingType.TALK }
+            val otherAttendees = privateMeeting?.currentCharacters
+                ?.filter { it != name && gState.characters.containsKey(it) }
+                .orEmpty()
+            val denounceThreshold = if (otherAttendees.isEmpty()) {
+                baseDenounceThreshold
+            } else {
+                val averageMutuality = otherAttendees.map { gState.getMutuality(name, it) }.average()
+                val scaleStart = ReadOnly.const("DenounceMutualityScaleStart")
+                val mutualityMax = ReadOnly.const("mutualityMax")
+                val closeness = if (mutualityMax > scaleStart) {
+                    ((averageMutuality - scaleStart) / (mutualityMax - scaleStart))
+                        .coerceIn(0.0, 1.0)
+                } else {
+                    0.0
+                }
+                baseDenounceThreshold + (
+                    ReadOnly.const("MaxDenounceMutualityThreshold") - baseDenounceThreshold
+                    ) * closeness
+            }
+            if (gState.getMutuality(name, enemy.key) < denounceThreshold)
                 NewAgenda(name, place, gState).also { action ->
                     action.agenda = MeetingAgenda(AgendaType.DENOUNCE, name).also {
                         it.subjectParams["character"] = enemy.key
