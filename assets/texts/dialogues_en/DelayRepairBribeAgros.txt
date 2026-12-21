@@ -1,0 +1,9 @@
+ENTER Rui
+ENTER Agros
+Agros: Fine food. A conspicuous way to ask for a quiet conversation.
+Rui: I want to know whether the ammonia you called abundant is available to the station.
+Agros: My family has a reserve, but it is private stock, not station inventory. Don't put it in your calculations.
+Rui: Then there is no guarantee it can keep the farm running.
+Agros: Correct. I wanted the hospital repaired first, and I had a stake in how you understood that reserve.
+Rui: You used a public emergency to get a private favor.
+Agros: The hospital is an emergency too. Your food doesn't change that. What you do next is your decision.

@@ -27,10 +27,10 @@ class Event_DelayRepair3(
         ) {
             onPlayDialogue("DelayRepair3")
             parent.eventSystem.add(
-                Event_DelayRepair4(
+                Event_DelayRepairFineFood(
                     targetApparatusID = targetApparatusID,
                     hospitalApparatusID = hospitalApparatusID,
-                    searchFrom = parent.time
+                    repairSearchFrom = parent.time
                 )
             )
             deactivate()
