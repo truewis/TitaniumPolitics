@@ -18,6 +18,12 @@ data class AgendaEffectivityEvaluation(
     val reasons: List<AgendaEffectivityReason>
 )
 
+private data class EffectivityContribution(
+    val effectivity: Double,
+    val speechReason: String,
+    val explanationKey: String
+)
+
 @Serializable
 data class MeetingAgenda(
     var type: AgendaType,
@@ -67,7 +73,8 @@ data class MeetingAgenda(
         info: Information,
         sbjCharObj: Character
     ): Double {
-        val rawEffectivity = calculateEffectivity(parent, meeting, info, sbjCharObj).first
+        val rawEffectivity = effectivityContributions(parent, meeting, info, sbjCharObj)
+            .sumOf { it.effectivity }
         if (rawEffectivity == 0.0) return 0.0
         return rawEffectivity *
             sourceConfidence(parent, meeting, info) *
@@ -81,24 +88,24 @@ data class MeetingAgenda(
         info: Information,
         sbjCharObj: Character
     ): AgendaEffectivityEvaluation {
-        val rawEffectivity = calculateEffectivity(parent, meeting, info, sbjCharObj)
-        if (rawEffectivity.first == 0.0) {
-            return AgendaEffectivityEvaluation(0.0, rawEffectivity.second, emptyList())
-        }
+        val contributions = effectivityContributions(parent, meeting, info, sbjCharObj)
+        val rawEffectivity = contributions.sumOf { it.effectivity }
+        if (rawEffectivity == 0.0) return AgendaEffectivityEvaluation(0.0, "", emptyList())
 
         val confidence = sourceConfidence(parent, meeting, info)
         val freshness = informationFreshness(info)
         val repetitions = repetitionCount(parent, info)
         val repetition = repetitionFactor(repetitions)
-        val score = rawEffectivity.first * confidence * freshness * repetition
+        val multiplier = confidence * freshness * repetition
+        val score = rawEffectivity * multiplier
         if (score == 0.0) return AgendaEffectivityEvaluation(0.0, "", emptyList())
 
-        val reasons = arrayListOf(
+        val reasons = contributions.map { contribution ->
             AgendaEffectivityReason(
-                score,
-                effectivityExplanationKey(parent, info)
+                contribution.effectivity * multiplier,
+                contribution.explanationKey
             )
-        )
+        }.toMutableList()
         if (confidence < 1.0) {
             val sourceName = info.author?.let {
                 if (parent.characters.containsKey(it)) ReadOnly.charProp(it)
@@ -124,40 +131,73 @@ data class MeetingAgenda(
                 listOf(repetitions.toString(), (repetition * 100).roundToInt().toString())
             )
         }
-        return AgendaEffectivityEvaluation(score, rawEffectivity.second, reasons)
+        return AgendaEffectivityEvaluation(
+            score,
+            contributions.joinToString(" + ") { it.speechReason },
+            reasons
+        )
     }
 
-    private fun calculateEffectivity(
+    private fun effectivityContributions(
         parent: GameState,
         meeting: Meeting,
         info: Information,
         speaker: Character
-    ): Pair<Double, String> {
-        when (type) {
-            AgendaType.PROOF_OF_WORK -> return proofOfWorkEffectivity(meeting, info, speaker)
-            AgendaType.NOMINATE -> return characterPerformanceEffectivity(
+    ): List<EffectivityContribution> {
+        val agendaEffectivity = when (type) {
+            AgendaType.PROOF_OF_WORK -> proofOfWorkEffectivity(meeting, info, speaker)
+            AgendaType.NOMINATE -> characterPerformanceEffectivity(
                 parent, meeting, info, speaker, subjectParams["character"], AgendaType.NOMINATE
             )
-            AgendaType.PRAISE -> return characterPerformanceEffectivity(
+            AgendaType.PRAISE -> characterPerformanceEffectivity(
                 parent, meeting, info, speaker, subjectParams["character"], AgendaType.PRAISE
             )
-            AgendaType.DENOUNCE -> return characterPerformanceEffectivity(
+            AgendaType.DENOUNCE -> characterPerformanceEffectivity(
                 parent, meeting, info, speaker, subjectParams["character"], AgendaType.DENOUNCE
             )
-            AgendaType.FIRE_MANAGER -> return characterPerformanceEffectivity(
+            AgendaType.FIRE_MANAGER -> characterPerformanceEffectivity(
                 parent, meeting, info, speaker, subjectParams["character"], AgendaType.FIRE_MANAGER
             )
-            AgendaType.PRAISE_PARTY -> return partyPerformanceEffectivity(
+            AgendaType.PRAISE_PARTY -> partyPerformanceEffectivity(
                 parent, info, speaker, subjectParams["party"], denounce = false
             )
-            AgendaType.DENOUNCE_PARTY -> return partyPerformanceEffectivity(
+            AgendaType.DENOUNCE_PARTY -> partyPerformanceEffectivity(
                 parent, info, speaker, subjectParams["party"], denounce = true
             )
-            AgendaType.REQUEST -> return requestEffectivity(parent, meeting, info, speaker)
-            AgendaType.PROMISE -> return promiseEffectivity(parent, meeting, info, speaker)
-            AgendaType.BUDGET_PROPOSAL -> return budgetProposalEffectivity(parent, meeting, info, speaker)
-            AgendaType.POLICY_CHANGE -> return policyChangeEffectivity(parent, meeting, info, speaker)
-            AgendaType.APPOINT_MEETING -> return Pair(0.0, "")
+            AgendaType.REQUEST -> requestEffectivity(parent, meeting, info, speaker)
+            AgendaType.PROMISE -> promiseEffectivity(parent, meeting, info, speaker)
+            AgendaType.BUDGET_PROPOSAL -> budgetProposalEffectivity(parent, meeting, info, speaker)
+            AgendaType.POLICY_CHANGE -> policyChangeEffectivity(parent, meeting, info, speaker)
+            AgendaType.APPOINT_MEETING -> Pair(0.0, "")
+        }
+
+        val adHominemEffectivity = characterPerformanceEffectivity(
+            parent,
+            meeting,
+            info,
+            speaker,
+            author,
+            AgendaType.PRAISE
+        )
+        return buildList {
+            if (agendaEffectivity.first != 0.0) {
+                add(
+                    EffectivityContribution(
+                        agendaEffectivity.first,
+                        agendaEffectivity.second,
+                        effectivityExplanationKey(parent, info)
+                    )
+                )
+            }
+            if (adHominemEffectivity.first != 0.0) {
+                add(
+                    EffectivityContribution(
+                        adHominemEffectivity.first,
+                        "AdHominem",
+                        "AddInfoEffectivityTooltipUI-PersonPerformance"
+                    )
+                )
+            }
         }
     }
 

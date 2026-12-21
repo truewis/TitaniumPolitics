@@ -7,6 +7,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.titaniumPolitics.game.core.GameEngine
 import com.titaniumPolitics.game.core.GameState
+import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.gameActions.AddInfo
 import com.titaniumPolitics.game.core.gameActions.Wait
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.coroutines.runBlocking
@@ -95,7 +97,21 @@ class CharactersInPlaceUI(var gameState: GameState) : Table(defaultSkin) {
                 )
                 portraits.forEach { portrait ->
                     if (portrait.tgtCharacter == action.sbjCharacter) {
-                        portrait.speechUI.displaySpeech(action.generateSpeech())
+                        val speech = if (
+                            action is AddInfo &&
+                            action.effectivityReason.contains("AdHominem") &&
+                            (action.effectivityReason.endsWith("-positive") ||
+                                action.effectivityReason.endsWith("-negative"))
+                        ) {
+                            val variant = (1..2).random()
+                            ReadOnly.scriptForCharacter(
+                                action.sbjCharacter,
+                                "AddInfo-AdHominem-${action.effectivityReason.substringAfterLast('-')}-$variant"
+                            ).format(ReadOnly.charProp(action.agenda.author))
+                        } else {
+                            action.generateSpeech()
+                        }
+                        portrait.speechUI.displaySpeech(speech)
                     }
                 }
             }

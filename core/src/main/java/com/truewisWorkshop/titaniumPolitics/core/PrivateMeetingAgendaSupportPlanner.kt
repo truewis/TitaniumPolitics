@@ -123,18 +123,24 @@ object PrivateMeetingAgendaSupportPlanner {
         speaker: String,
         otherAttendees: Collection<String>
     ): Double {
-        val baseThreshold = ReadOnly.const("EnemyMutualityThreshold")
+        val speakerCharacter = state.characters[speaker]
+            ?: throw IllegalArgumentException("Unknown private-talk speaker: $speaker")
+        val baseThreshold = AgendaRelationshipThresholds.denounceThreshold(
+            speakerCharacter,
+            ReadOnly.const("PrivateDenounceMutualityThreshold")
+        )
         if (otherAttendees.isEmpty()) return baseThreshold
 
         val averageMutuality = otherAttendees.map { state.getMutuality(speaker, it) }.average()
         val scaleStart = ReadOnly.const("DenounceMutualityScaleStart")
         val mutualityMax = ReadOnly.const("mutualityMax")
+        val maxThreshold = max(baseThreshold, ReadOnly.const("MaxDenounceMutualityThreshold"))
         val closeness = if (mutualityMax > scaleStart) {
             ((averageMutuality - scaleStart) / (mutualityMax - scaleStart)).coerceIn(0.0, 1.0)
         } else {
             0.0
         }
-        return baseThreshold + (ReadOnly.const("MaxDenounceMutualityThreshold") - baseThreshold) * closeness
+        return baseThreshold + (maxThreshold - baseThreshold) * closeness
     }
 
     private fun bestKnownEvidence(

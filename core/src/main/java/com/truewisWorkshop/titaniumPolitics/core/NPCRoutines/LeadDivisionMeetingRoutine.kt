@@ -102,8 +102,15 @@ class LeadDivisionMeetingRoutine(override val meetingName: String) : MeetingRout
                     queryInfo(divPlace, InformationType.HUMAN_RESOURCES)?.let { return it }
                     queryInfo(divPlace, InformationType.APPARATUS)?.let { return it }
                 }
-            //3. Praise or criticize the division members, if there is any relevant information.
-            //It should be noted that the content of the information is not checked here. Think about this later.
+            //3. Praise or criticize division members when information about them is known.
+            val praiseThreshold = AgendaRelationshipThresholds.praiseThreshold(
+                character,
+                ReadOnly.const("DivisionLeaderPraiseMutualityThreshold")
+            )
+            val denounceThreshold = AgendaRelationshipThresholds.denounceThreshold(
+                character,
+                ReadOnly.const("DivisionLeaderDenounceMutualityThreshold")
+            )
             party.members.forEach { member ->
                 if (member != name && gState.informations.values.any {
                         it.tgtCharacter == member && it.knownTo.contains(
@@ -112,7 +119,7 @@ class LeadDivisionMeetingRoutine(override val meetingName: String) : MeetingRout
                     }) {
                     //praise if the mutuality is high, criticize if the mutuality is low.
                     val mutuality = gState.getMutuality(name, member)
-                    if (mutuality > 80) {
+                    if (mutuality > praiseThreshold) {
                         NewAgenda(name, place, gState).also {
                             it.agenda =
                                 MeetingAgenda(
@@ -123,7 +130,7 @@ class LeadDivisionMeetingRoutine(override val meetingName: String) : MeetingRout
                             if (it.isValid())
                                 return it
                         }
-                    } else if (mutuality < 20) {
+                    } else if (mutuality < denounceThreshold) {
                         NewAgenda(name, place, gState).also {
                             it.agenda =
                                 MeetingAgenda(

@@ -15,6 +15,130 @@ import java.util.Locale
 
 class MeetingAgendaEffectivityTest {
     @Test
+    fun authorPerformanceEvidenceAppliesToEveryAgendaAndExistingPlanners() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val division = state.parties[place.responsibleDivision]!!
+        val author = place.manager ?: division.leader!!
+        val speakerName = division.members.first { it != author }
+        val speaker = state.characters[speakerName]!!
+        val meeting = Meeting(
+            time = state.time,
+            type = Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
+            scheduledCharacters = hashSetOf(speakerName, author),
+            place = place.name,
+            currentCharacters = hashSetOf(speakerName, author)
+        ).apply {
+            involvedParty = division.name
+        }
+        val apparatus = place.apparatuses.first()
+
+        fun performanceInformation(durability: Double) = Information(
+            type = InformationType.APPARATUS,
+            tgtTime = state.time,
+            tgtPlace = place.name,
+            tgtApparatusID = apparatus.ID,
+            variables = hashMapOf("durability" to durability)
+        ).apply {
+            life = ReadOnly.const("InfoLifetime")
+            knownTo.add(speakerName)
+        }
+
+        val positiveInformation = performanceInformation(100.0)
+        val negativeInformation = performanceInformation(10.0)
+        state.addInformation(positiveInformation)
+        state.addInformation(negativeInformation)
+
+        AgendaType.values().forEach { type ->
+            val agenda = MeetingAgenda(type, author)
+            val positive = agenda.effectivityEvaluation(state, meeting, positiveInformation, speaker)
+            val negative = agenda.effectivityEvaluation(state, meeting, negativeInformation, speaker)
+            assertTrue(positive.effectivity > 0.0, "$type should be supported by positive evidence about its author")
+            assertTrue(negative.effectivity < 0.0, "$type should be refuted by negative evidence about its author")
+            assertTrue(
+                positive.reasons.any { it.localizationKey == "AddInfoEffectivityTooltipUI-PersonPerformance" },
+                "$type should identify author-performance evidence in its explanation"
+            )
+        }
+
+        val agenda = MeetingAgenda(AgendaType.APPOINT_MEETING, author)
+        val supportPrediction = PredictedAgendaSupport(meeting, agenda, support = true)
+        val refutePrediction = supportPrediction.copy(support = false)
+        assertTrue(
+            positiveInformation.name in AgendaSupportPlanner.recommendInformationKeys(
+                state,
+                speakerName,
+                listOf(supportPrediction)
+            )
+        )
+        assertTrue(
+            negativeInformation.name in AgendaSupportPlanner.recommendInformationKeys(
+                state,
+                speakerName,
+                listOf(refutePrediction)
+            )
+        )
+        assertTrue(
+            positiveInformation.name in PrivateMeetingAgendaSupportPlanner.recommendInformationKeys(
+                state,
+                speakerName,
+                listOf(supportPrediction)
+            )
+        )
+        assertTrue(
+            negativeInformation.name in PrivateMeetingAgendaSupportPlanner.recommendInformationKeys(
+                state,
+                speakerName,
+                listOf(refutePrediction)
+            )
+        )
+    }
+
+    @Test
+    fun relationshipThresholdsUseBaseValuesAndEthosPathosOffsets() = withInitializedGameState { state ->
+        val speakerName = state.characters.keys.first()
+        val character = state.characters[speakerName]!!
+        val praiseBase = ReadOnly.const("DivisionLeaderPraiseMutualityThreshold")
+        val denounceBase = ReadOnly.const("DivisionLeaderDenounceMutualityThreshold")
+
+        character.stats = Stat(logos = 10, ethos = 10, pathos = 10)
+        assertEquals(praiseBase, AgendaRelationshipThresholds.praiseThreshold(character, praiseBase))
+        assertEquals(denounceBase, AgendaRelationshipThresholds.denounceThreshold(character, denounceBase))
+        character.stats = Stat(logos = 10, ethos = 10, pathos = 20)
+        assertTrue(AgendaRelationshipThresholds.praiseThreshold(character, praiseBase) < praiseBase)
+        assertTrue(AgendaRelationshipThresholds.denounceThreshold(character, denounceBase) > denounceBase)
+        character.stats = Stat(logos = 10, ethos = 20, pathos = 10)
+        assertTrue(AgendaRelationshipThresholds.praiseThreshold(character, praiseBase) > praiseBase)
+        assertTrue(AgendaRelationshipThresholds.denounceThreshold(character, denounceBase) < denounceBase)
+
+        character.stats = Stat(logos = 10, ethos = 10, pathos = 10)
+        assertEquals(
+            ReadOnly.const("PrivateDenounceMutualityThreshold"),
+            PrivateMeetingAgendaSupportPlanner.denounceThresholdForTalk(state, speakerName, emptyList())
+        )
+        character.stats = Stat(logos = 10, ethos = 10, pathos = 20)
+        assertTrue(
+            PrivateMeetingAgendaSupportPlanner.denounceThresholdForTalk(state, speakerName, emptyList()) >
+                ReadOnly.const("PrivateDenounceMutualityThreshold")
+        )
+    }
+
+    @Test
+    fun exhaustedGeneratedNamePoolUsesUniqueFallback() = withInitializedGameState { _ ->
+        val nameModifiers = ReadOnly.getAllPropsFromBundle("nameModifier").values
+        val maleNames = ReadOnly.getAllPropsFromBundle("maleNames").values
+        val availableNames = maleNames.flatMap { baseName ->
+            nameModifiers.map { modifier -> modifier.toString().format(baseName.toString()) }
+        }.toSet()
+        CharacterGenerator.generatedNames.addAll(availableNames)
+
+        val characterId = CharacterGenerator.generateName(isMale = true)
+        val generatedName = ReadOnly.charProp(characterId)
+
+        assertTrue(generatedName !in availableNames)
+        assertTrue(generatedName in CharacterGenerator.generatedNames)
+    }
+
+    @Test
     fun budgetEvidenceProducesSignedPersuasiveness() = withInitializedGameState { state ->
         assertEquals(5.0, ReadOnly.const("AgendaPersuasivenessMax"))
         resourceEvidenceRewardsBudgetsCloserToExpectedConsumption(state)
@@ -481,6 +605,7 @@ class MeetingAgendaEffectivityTest {
     private fun withInitializedGameState(test: (GameState) -> Unit) {
         val workingDirectory = Files.createTempDirectory("budget-effectivity-test")
         var state: GameState? = null
+        CharacterGenerator.generatedNames.clear()
 
         try {
             val initializedState = Json.decodeFromString(
@@ -498,9 +623,13 @@ class MeetingAgendaEffectivityTest {
             try {
                 state?.destroy()
             } finally {
-                Files.walk(workingDirectory).use { paths ->
-                    paths.sorted(Comparator.reverseOrder<Path>())
-                        .forEach { Files.deleteIfExists(it) }
+                try {
+                    Files.walk(workingDirectory).use { paths ->
+                        paths.sorted(Comparator.reverseOrder<Path>())
+                            .forEach { Files.deleteIfExists(it) }
+                    }
+                } finally {
+                    CharacterGenerator.generatedNames.clear()
                 }
             }
         }

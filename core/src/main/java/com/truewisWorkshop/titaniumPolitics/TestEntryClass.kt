@@ -46,10 +46,20 @@ class TestEntryClass : ApplicationAdapter() {
         val hadAgendaPass: Boolean
     )
 
+    private data class AdHominemCounts(
+        var supported: Int = 0,
+        var refuted: Int = 0,
+        var unclassified: Int = 0
+    ) {
+        val total: Int get() = supported + refuted + unclassified
+    }
+
     lateinit var gState: GameState
     val directory = "data" + Calendar.getInstance().time.toString("YYYYMMdd_HHmmss")
     private val meetingProgress = hashMapOf<String, MeetingProgress>()
     private val completedMeetings = arrayListOf<CompletedMeeting>()
+    private var totalAddInfoActions = 0
+    private val adHominemByMeetingType = hashMapOf<Meeting.MeetingType, AdHominemCounts>()
 
     override fun create() {
         runFor2Days()
@@ -79,6 +89,9 @@ class TestEntryClass : ApplicationAdapter() {
         }
         val fNameInit = "$directory/dataInit.json"
         gState.dump(fNameInit)
+        File(gState.workingDirectory, "addInfoActions.tsv").writeText(
+            "time\tmeetingType\tspeaker\tinfoKey\tisAdHominem\tdirection\n"
+        )
         gState.onStart.forEach { it() }
         val engine = GameEngine(gState)
         observeMeetingOutcomes(gState)
@@ -103,6 +116,7 @@ class TestEntryClass : ApplicationAdapter() {
             engine2.printInferenceDecisionTimingReport("days-2-to-5", secondPhaseElapsed)
         }
         reportMeetingOutcomes()
+        reportAdHominemMetrics()
         RequestInstrumentation.writeReport(File(gState.workingDirectory))
         DowntimeTalkInstrumentation.writeReport(File(gState.workingDirectory))
         PrivateMeetingAgendaPlannerInstrumentation.writeReport(File(gState.workingDirectory))
@@ -140,7 +154,28 @@ class TestEntryClass : ApplicationAdapter() {
                 action.sbjCharacter in it.currentCharacters
             }?.let { meeting ->
                 val progress = meetingProgress.getOrPut(meetingMetricKey(meeting)) { MeetingProgress() }
-                if (action is AddInfo) progress.informationAdditions++
+                if (action is AddInfo) {
+                    progress.informationAdditions++
+                    totalAddInfoActions++
+                    val isAdHominem = action.effectivityReason.contains("AdHominem")
+                    val direction = when {
+                        action.effectivityReason.endsWith("-positive") -> "support"
+                        action.effectivityReason.endsWith("-negative") -> "refute"
+                        else -> "unclassified"
+                    }
+                    File(state.workingDirectory, "addInfoActions.tsv").appendText(
+                        "${state.time}\t${meeting.type.name}\t${action.sbjCharacter}\t${action.infoKey}\t" +
+                            "$isAdHominem\t$direction\n"
+                    )
+                    if (isAdHominem) {
+                        val counts = adHominemByMeetingType.getOrPut(meeting.type) { AdHominemCounts() }
+                        when {
+                            direction == "support" -> counts.supported++
+                            direction == "refute" -> counts.refuted++
+                            else -> counts.unclassified++
+                        }
+                    }
+                }
                 if (meeting.passedAgendas.isNotEmpty()) progress.hadAgendaPass = true
             }
         }
@@ -172,6 +207,34 @@ class TestEntryClass : ApplicationAdapter() {
                     "withoutAgendaPassing=$noPass (${100.0 * noPass / meetings.size}%)."
             )
         }
+    }
+
+    private fun reportAdHominemMetrics() {
+        val counts = adHominemByMeetingType.values
+        val totalAdHominem = counts.sumOf { it.total }
+        val supported = counts.sumOf { it.supported }
+        val refuted = counts.sumOf { it.refuted }
+        val unclassified = counts.sumOf { it.unclassified }
+        val shareOfAddInfo = if (totalAddInfoActions == 0) 0.0
+        else 100.0 * totalAdHominem / totalAddInfoActions
+        val simulatedDays = gState.time / const("lengthOfDay")
+        val perDay = if (simulatedDays == 0.0) 0.0 else totalAdHominem / simulatedDays
+        val report = buildString {
+            appendLine(
+                "Ad hominem metrics: arguments=$totalAdHominem, AddInfoActions=$totalAddInfoActions, " +
+                    "shareOfAddInfo=${shareOfAddInfo}%, supported=$supported, refuted=$refuted, " +
+                    "unclassified=$unclassified, perSimulatedDay=$perDay."
+            )
+            adHominemByMeetingType.toSortedMap().forEach { (type, typeCounts) ->
+                appendLine(
+                    "Ad hominem metrics [$type]: total=${typeCounts.total}, " +
+                        "supported=${typeCounts.supported}, refuted=${typeCounts.refuted}, " +
+                        "unclassified=${typeCounts.unclassified}."
+                )
+            }
+        }
+        println(report)
+        File(gState.workingDirectory, "adHominemMetrics.txt").writeText(report)
     }
 
     fun GameEngine.runUntilElection() {
