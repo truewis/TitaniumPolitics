@@ -2,6 +2,8 @@ package com.titaniumPolitics.game.core.NPCRoutines
 
 import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.Place
+import com.titaniumPolitics.game.core.PrivateMeetingAgendaPlannerInstrumentation
+import com.titaniumPolitics.game.core.PrivateMeetingAgendaSupportPlanner
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.ReadOnly.const
 import com.titaniumPolitics.game.core.gameActions.BuyDrink
@@ -18,10 +20,14 @@ class DowntimeRoutine(var workplace: String? = null) : Routine() {
     val triedTalkingRecently = mutableSetOf<String>()
 
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
-        if (condition(name, place)) return success()
+        if (condition(name, place)) {
+            PrivateMeetingAgendaPlannerInstrumentation.recordBypass("condition_exit")
+            return success()
+        }
         //If I am in a talk meeting, engage in the talk.
         gState.characters[name]!!.currentMeeting?.let {
             if (it.type == Meeting.MeetingType.TALK) {
+                PrivateMeetingAgendaPlannerInstrumentation.recordBypass("current_talk")
                 triedTalkingRecently += it.currentCharacters
                 return AttendPrivateMeetingRoutine(scheduledMeetingName = gState.meetingName(it))
             }
@@ -35,8 +41,38 @@ class DowntimeRoutine(var workplace: String? = null) : Routine() {
         }?.also { election ->
             val campaignDrive = char.stats.pScale + if ("extrovert" in char.trait) 0.5 else 0.0
             if (campaignDrive > 0.8 && subroutines.none { it is CampaignRoutine }) {
+                PrivateMeetingAgendaPlannerInstrumentation.recordBypass("campaign_start")
                 return CampaignRoutine(election.involvedParty!!)
             }
+        }
+
+        if (subroutines.isEmpty()) {
+            val predictedAgendas = PrivateMeetingAgendaSupportPlanner.predictFor(gState, name)
+            PrivateMeetingAgendaSupportPlanner.nextInformationNeed(
+                gState,
+                name,
+                predictedAgendas
+            )?.let { need ->
+                PrivateMeetingAgendaPlannerInstrumentation.recordEvaluation(predictedAgendas, need)
+                return CollectAgendaEvidenceRoutine(need.targetPlace, need.informationType)
+            }
+            val recommendedKeys = PrivateMeetingAgendaSupportPlanner.recommendInformationKeys(
+                gState,
+                name,
+                predictedAgendas
+            )
+            val missingKeys = recommendedKeys.filterNot { it in char.preparedInfoKeys }
+            PrivateMeetingAgendaPlannerInstrumentation.recordEvaluation(
+                predictedAgendas,
+                evidenceNeed = null,
+                recommendedKeys = recommendedKeys,
+                missingKeys = missingKeys
+            )
+            if (missingKeys.isNotEmpty()) {
+                return PrepareInfoRoutine(includePrivateMeetingAgendas = true)
+            }
+        } else {
+            PrivateMeetingAgendaPlannerInstrumentation.recordBypass("active_subroutine")
         }
 
         if (char.trait.contains("extrovert")) {

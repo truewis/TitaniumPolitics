@@ -17,6 +17,7 @@ import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.NonPlayerAgent
 import com.titaniumPolitics.game.core.DowntimeTalkInstrumentation
 import com.titaniumPolitics.game.core.ENABLE_HEADLESS_PERFORMANCE_PROFILING
+import com.titaniumPolitics.game.core.PrivateMeetingAgendaPlannerInstrumentation
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.ReadOnly.const
 import com.titaniumPolitics.game.core.RequestInstrumentation
@@ -63,6 +64,7 @@ class TestEntryClass : ApplicationAdapter() {
         println("Working Directory = " + System.getProperty("user.dir"))
         RequestInstrumentation.start()
         DowntimeTalkInstrumentation.start()
+        PrivateMeetingAgendaPlannerInstrumentation.start()
         gState = Json.Default.decodeFromString(
             GameState.serializer(), File("../assets/json/init.json").readText()
         ).also {
@@ -103,6 +105,7 @@ class TestEntryClass : ApplicationAdapter() {
         reportMeetingOutcomes()
         RequestInstrumentation.writeReport(File(gState.workingDirectory))
         DowntimeTalkInstrumentation.writeReport(File(gState.workingDirectory))
+        PrivateMeetingAgendaPlannerInstrumentation.writeReport(File(gState.workingDirectory))
         Gdx.app.exit()
     }
 

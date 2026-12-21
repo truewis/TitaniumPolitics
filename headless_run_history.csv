@@ -1,0 +1,2 @@
+date,start_local,end_local,elapsed,command,status,run_directory
+2026-12-20,20:50:20,20:58:00,00:07:39,".\gradlew.bat :headless:run --console=plain",success,assets\data20261220_204949

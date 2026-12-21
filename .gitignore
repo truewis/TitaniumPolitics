@@ -168,3 +168,9 @@ Thumbs.db
 /assets/data*/
 /core/data*/
 
+# Devlog pipeline artifacts
+/devlog/drafts/devlog-context-*.md
+/devlog/drafts/media/
+/devlog/drafts/threads-publish-state.json
+/devlog/media/raw/
+/devlog/media/processed/

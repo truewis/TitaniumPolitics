@@ -3,16 +3,22 @@ package com.titaniumPolitics.game.core.gameActions
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.AgendaSupportPlanner
+import com.titaniumPolitics.game.core.PrivateMeetingAgendaPlannerInstrumentation
+import com.titaniumPolitics.game.core.PrivateMeetingAgendaSupportPlanner
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class PrepareInfo(override val sbjCharacter: String, override val tgtPlace: String) : GameAction() {
+data class PrepareInfo(
+    override val sbjCharacter: String,
+    override val tgtPlace: String,
+    val plannedForPrivateMeetingAgenda: Boolean = false
+) : GameAction() {
     constructor(sbjCharacter: String, tgtPlace: String, gameState: GameState) : this(sbjCharacter, tgtPlace) {
         injectParent(gameState)
     }
 
     var newSetOfPrepInfoKeys = arrayListOf<String>()
-    fun recommendKeys() {
+    fun recommendKeys(includePrivateMeetingAgendas: Boolean = false) {
         newSetOfPrepInfoKeys.clear()
         //If you have executed a command, you know the result. Add the result to the prepared information.
         parent.requests.values.filter { it.issuedBy.contains(sbjCharacter) }.forEach { command ->
@@ -56,6 +62,11 @@ data class PrepareInfo(override val sbjCharacter: String, override val tgtPlace:
         newSetOfPrepInfoKeys.addAll(
             AgendaSupportPlanner.recommendInformationKeys(parent, sbjCharacter)
         )
+        if (includePrivateMeetingAgendas) {
+            newSetOfPrepInfoKeys.addAll(
+                PrivateMeetingAgendaSupportPlanner.recommendInformationKeys(parent, sbjCharacter)
+            )
+        }
     }
 
     override fun execute() {
@@ -71,6 +82,9 @@ data class PrepareInfo(override val sbjCharacter: String, override val tgtPlace:
             parent.informations[it]!!.rememberedBy += sbjCharacter
         }
 
+        if (plannedForPrivateMeetingAgenda) {
+            PrivateMeetingAgendaPlannerInstrumentation.recordCompletedPreparation(newSetOfPrepInfoKeys.size)
+        }
         super.execute()
     }
 

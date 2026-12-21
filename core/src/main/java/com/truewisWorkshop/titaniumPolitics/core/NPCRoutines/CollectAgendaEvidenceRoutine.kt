@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.core.NPCRoutines
 
 import com.titaniumPolitics.game.core.InformationType
+import com.titaniumPolitics.game.core.PrivateMeetingAgendaPlannerInstrumentation
 import com.titaniumPolitics.game.core.gameActions.Examine
 import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.core.gameActions.Wait
@@ -20,13 +21,21 @@ class CollectAgendaEvidenceRoutine(
 
     override fun execute(name: String, place: String): GameAction {
         if (place == targetPlace) {
-            Examine(name, targetPlace, informationType, gState).also {
+            Examine(
+                name,
+                targetPlace,
+                informationType,
+                plannedForPrivateMeetingAgenda = true
+            ).apply {
+                injectParent(gState)
+            }.also {
                 if (it.isValid()) {
                     success()
                     return it
                 }
             }
         }
+        PrivateMeetingAgendaPlannerInstrumentation.recordFailedExamine(informationType)
         failed()
         return Wait(name, place)
     }

@@ -5,11 +5,17 @@ import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.Information
 import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.MutualityMatrix
+import com.titaniumPolitics.game.core.PrivateMeetingAgendaPlannerInstrumentation
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class Examine(override val sbjCharacter: String, override val tgtPlace: String, var what: InformationType) :
+data class Examine(
+    override val sbjCharacter: String,
+    override val tgtPlace: String,
+    var what: InformationType,
+    val plannedForPrivateMeetingAgenda: Boolean = false
+) :
     GameAction() {
     constructor(
         sbjCharacter: String,
@@ -110,6 +116,9 @@ data class Examine(override val sbjCharacter: String, override val tgtPlace: Str
             }
 
             else -> TODO("")
+        }
+        if (plannedForPrivateMeetingAgenda) {
+            PrivateMeetingAgendaPlannerInstrumentation.recordCompletedExamine(what)
         }
         super.execute()
     }
