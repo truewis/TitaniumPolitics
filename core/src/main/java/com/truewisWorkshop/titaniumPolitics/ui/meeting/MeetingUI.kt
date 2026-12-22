@@ -5,12 +5,16 @@ import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.scenes.scene2d.Action
 import com.badlogic.gdx.scenes.scene2d.Actor
+import com.badlogic.gdx.scenes.scene2d.Group
+import com.badlogic.gdx.scenes.scene2d.InputEvent
+import com.badlogic.gdx.scenes.scene2d.InputListener
 import com.badlogic.gdx.scenes.scene2d.actions.Actions
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction
 import com.badlogic.gdx.scenes.scene2d.ui.Container
 import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Stack
+import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable
@@ -31,10 +35,13 @@ import com.titaniumPolitics.game.ui.HeadPortraitUI
 import com.titaniumPolitics.game.ui.InformationViewUI
 import com.titaniumPolitics.game.ui.PortraitUI
 import com.titaniumPolitics.game.ui.widget.DivisionBannerUI
+import com.titaniumPolitics.game.ui.widget.SpeechUI
 import kotlinx.coroutines.runBlocking
 import ktx.scene2d.*
 import ktx.scene2d.Scene2DSkin.defaultSkin
 import java.util.IdentityHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
@@ -42,6 +49,33 @@ import kotlin.coroutines.suspendCoroutine
 //This UI is used for both meetings and conferences
 class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     val portraits = arrayListOf<HeadPortraitUI>()
+    private val listenerColumns = List(2) { Group() }
+    private val listenerPanes = listenerColumns.map { column ->
+        ScrollPane(column).apply {
+            setScrollingDisabled(true, false)
+            setOverscroll(false, false)
+            setSize(450f, ListenerColumnLayout.VIEWPORT_HEIGHT)
+            addListener(object : InputListener() {
+                private var previousFocus: Actor? = null
+
+                override fun enter(event: InputEvent, x: Float, y: Float, pointer: Int, fromActor: Actor?) {
+                    if (pointer != -1 || fromActor?.isDescendantOf(this@apply) == true) return
+                    previousFocus = stage?.scrollFocus
+                    stage?.scrollFocus = this@apply
+                }
+
+                override fun exit(event: InputEvent, x: Float, y: Float, pointer: Int, toActor: Actor?) {
+                    if (pointer != -1 || toActor?.isDescendantOf(this@apply) == true) return
+                    stage?.let { stage ->
+                        if (stage.scrollFocus === this@apply) {
+                            stage.scrollFocus = previousFocus?.takeIf { it.stage === stage }
+                        }
+                    }
+                    previousFocus = null
+                }
+            })
+        }
+    }
     private val animationQueue = ArrayDeque<Action>()
     var onAnimationEnd: () -> Unit = {}
 
@@ -153,9 +187,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
                     Logger.LogLevel.INFO
                 )
                 refresh(gameState.player.currentMeeting!!)
-                SpeechInterpreter.actionLines(action, gameState, gameState.player.currentMeeting).forEach { line ->
-                    displaySpeechLine(line)
-                }
+                displaySpeechLines(SpeechInterpreter.actionLines(action, gameState, gameState.player.currentMeeting))
 
             }
         }
@@ -179,6 +211,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             }
         }
 
+        listenerPanes.forEach(::addActor)
         addActorAt(0, informationArms)
         addActor(currentAgendaMarker)
 
@@ -187,6 +220,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     //This function can be used for both meetings and conferences
     fun refresh(meeting: Meeting) {
         Gdx.app.postRunnable {
+            if (gameState.player.currentMeeting !== meeting) return@postRunnable
             if (agendaPositionsMeetingId != meeting.ID) {
                 clearAgendaPersuasivenessFeedback()
                 agendaPositions.clear()
@@ -257,8 +291,13 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     val mutualityArrows = mutableListOf<MutualityArrowUI>()
 
     fun findPortrait(characterName: String): Actor? {
-        return portraits.find { it.tgtCharacter == characterName }
-            ?: speakerPortrait.takeIf { it.tgtCharacter == characterName }
+        return findSpeechTarget<Actor>(characterName, speakerPortrait, portraits) {
+            when (it) {
+                is PortraitUI -> it.tgtCharacter
+                is HeadPortraitUI -> it.tgtCharacter
+                else -> error("Unexpected meeting portrait: ${it.javaClass.name}")
+            }
+        }
     }
 
     fun showMutualityArrows(char1: String, char2: String, delta: Double, reason: String?) {
@@ -277,25 +316,21 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
                 //Split reason by semicolon, first element is the reason key, rest are parameters.
                 val key = it.split(";")[0]
                 val params = it.split(";").drop(1)
-                SpeechInterpreter.scriptedLines(
+                displaySpeechLines(SpeechInterpreter.scriptedLines(
                     primarySpeaker = char1,
                     otherSpeaker = char2,
                     key = "response-$key",
                     styleSpeaker = char1,
                     formatArgs = params.toTypedArray()
-                ).forEach { line ->
-                    displaySpeechLine(line)
-                }
+                ))
                 if (ReadOnly.hasScript("response2-$key", char2)) {
-                    SpeechInterpreter.scriptedLines(
+                    displaySpeechLines(SpeechInterpreter.scriptedLines(
                         primarySpeaker = char2,
                         otherSpeaker = char1,
                         key = "response2-$key",
                         styleSpeaker = char2,
                         formatArgs = params.toTypedArray()
-                    ).forEach { line ->
-                        displaySpeechLine(line)
-                    }
+                    ))
                 }
             }
 //            addAnimation(
@@ -349,8 +384,9 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     private fun addCharacterPortrait(characterName: String) {
         val portrait = HeadPortraitUI(characterName, gameState)
         portrait.setSize(200f, 200f)
+        val column = listenerColumns[portraits.size % 2]
         portraits.add(portrait)
-        addActor(portrait)
+        column.addActor(portrait)
         portrait.layout()
     }
 
@@ -378,30 +414,20 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             .forEachIndexed { index, character ->
                 portraits[index].tgtCharacter = character
             }
-        val portraitUIWidth = 200f
-        val portraitUIHeight = 200f
-        // Place portraits along the left and right walls of the discussion table.
-        val leftX = discussionTable.x + portraitUIWidth * 3 // Adjust as needed to offset from the table
-        val rightX = discussionTable.x + discussionTable.width - portraitUIWidth * 3
-
-        val leftSideCount = (portraits.size) / 2
-        val rightSideCount = portraits.size - leftSideCount
-
-        val leftPortraits = portraits.take(leftSideCount)
-        val rightPortraits = portraits.takeLast(rightSideCount)
-
-        fun distributeVertically(portraits: List<HeadPortraitUI>, x: Float) {
-            portraits.forEachIndexed { index, portrait ->
-                val y =
-                    discussionTable.y + discussionTable.height / 2 + portraitUIHeight * (index + 0.5f - portraits.size / 2f)
-                portrait.setPosition(x, y, Align.center)
+        listenerColumns.forEachIndexed { side, column ->
+            val sidePortraits = portraits.filterIndexed { index, _ -> index % 2 == side }
+            column.setSize(450f, ListenerColumnLayout.height(sidePortraits.size))
+            sidePortraits.forEachIndexed { index, portrait ->
+                portrait.setPosition(150f, ListenerColumnLayout.portraitY(sidePortraits.size, index))
+            }
+            listenerPanes[side].apply {
+                setPosition(
+                    discussionTable.x + if (side == 0) 375f else discussionTable.width - 825f,
+                    discussionTable.y + (discussionTable.height - height) / 2f
+                )
+                invalidate()
             }
         }
-
-        distributeVertically(leftPortraits, leftX)
-        distributeVertically(rightPortraits, rightX)
-
-
     }
 
     fun placeBubbles() {
@@ -541,13 +567,14 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
         table.add(scene2d.label(quest.name, "docTitle") {
             setFontScale(0.28f)
             color = Color.WHITE
-        })
+            setWrap(true)
+        }).width(672f).left()
         table.row()
         table.add(scene2d.label(quest.description, "description") {
             setWrap(true)
             setFontScale(0.2f)
             color = Color(0.9f, 0.92f, 0.95f, 1f)
-        })
+        }).width(672f).left()
         table.setSize(700f, 150f)
         table.setPosition(
             discussionTable.x + discussionTable.width / 2 - table.width / 2,
@@ -726,13 +753,47 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             .toSet()
     }
 
-    private fun displaySpeechLine(line: SpeechInterpreter.SpeechLine) {
-        if (speakerPortrait.tgtCharacter == line.speaker) {
-            speakerPortrait.speechUI.displaySpeech(line.text, line.holdSeconds)
-            return
-        }
-        portraits.firstOrNull { portrait -> portrait.tgtCharacter == line.speaker }?.also { portrait ->
-            portrait.speechUI.displaySpeech(line.text, line.holdSeconds)
+    private fun displaySpeechLines(lines: List<SpeechInterpreter.SpeechLine>) {
+        val meeting = gameState.player.currentMeeting ?: return
+        groupSpeechBySpeaker(lines).forEach { group ->
+            val finished = CountDownLatch(1)
+            val error = AtomicReference<Throwable>()
+            Gdx.app.postRunnable {
+                try {
+                    if (isVisible && gameState.player.currentMeeting === meeting) {
+                        val speaker = group.first().speaker
+                        val speechUI = when (val portrait = findPortrait(speaker)) {
+                            is PortraitUI -> portrait.speechUI
+                            is HeadPortraitUI -> {
+                                val side = portraits.indexOf(portrait) % 2
+                                listenerPanes[side].apply {
+                                    validate()
+                                    scrollTo(portrait.x, portrait.y, portrait.width, ListenerColumnLayout.SPEECH_HEIGHT)
+                                    updateVisualScroll()
+                                }
+                                portrait.speechUI
+                            }
+                            else -> null
+                        }
+                        if (speechUI != null) {
+                            speechUI.displaySpeechSequence(group.map { SpeechUI.Line(it.text, it.holdSeconds) }) {
+                                error.set(it)
+                                finished.countDown()
+                            }
+                        } else {
+                            Logger.write("MeetingUI: No portrait found for speech from $speaker", Logger.LogLevel.INFO)
+                            finished.countDown()
+                        }
+                    } else {
+                        finished.countDown()
+                    }
+                } catch (e: Throwable) {
+                    error.set(e)
+                    finished.countDown()
+                }
+            }
+            finished.await()
+            error.get()?.let { throw it }
         }
     }
 

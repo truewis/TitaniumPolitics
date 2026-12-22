@@ -14,6 +14,7 @@ import com.titaniumPolitics.game.core.MeetingAgenda
 import com.titaniumPolitics.game.core.gameActions.AddInfo
 import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.ui.meeting.AgendaBubbleUI
+import com.titaniumPolitics.game.ui.meeting.MeetingInformationVisuals
 import com.titaniumPolitics.game.ui.widget.AddInfoEffectivityTooltipUI
 import com.titaniumPolitics.game.ui.widget.ActionSheetUI
 import ktx.scene2d.*
@@ -89,9 +90,13 @@ class AddInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) 
             add(buttonGroup(1, 1) {
                 availableInfoKeys.forEach { key ->
                     button("check") {
-                        it.size(300f, 100f)
-                        label(this@AddInfoUI.gameState.informations[key]!!.simpleDescription(), "docTitle") {
-                            it.size(300f, 50f)
+                        it.width(300f).minHeight(120f)
+                        val info = this@AddInfoUI.gameState.informations[key]!!
+                        image(MeetingInformationVisuals.icon(info.type)) {
+                            it.size(36f).pad(4f)
+                        }
+                        label(MeetingInformationVisuals.description(info), "docTitle") {
+                            it.width(256f).minHeight(70f)
                             setAlignment(Align.center)
                             color = Color.WHITE
                             setFontScale(0.2f)
@@ -108,7 +113,7 @@ class AddInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) 
                         )
                         val eff = evaluation.effectivity
                         label("%.1f %%".format(eff), "docTitle") {
-                            it.size(300f, 50f)
+                            it.colspan(2).width(300f).height(50f)
                             setAlignment(Align.center)
                             color = Color.WHITE
                             setFontScale(0.2f)
@@ -123,7 +128,7 @@ class AddInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) 
                                 this@AddInfoUI.targetTable.clear()
                                 this@AddInfoUI.targetTable.add(
                                     scene2d.label(
-                                        this@AddInfoUI.gameState.informations[key]!!.simpleDescription(),
+                                        MeetingInformationVisuals.description(info),
                                         "docTitle"
                                     ) {
                                         color = Color.BLACK

@@ -1,6 +1,8 @@
 package com.titaniumPolitics.game.ui.meeting
 
 import com.titaniumPolitics.game.core.InformationType
+import com.titaniumPolitics.game.core.Information
+import com.titaniumPolitics.game.core.ReadOnly
 import kotlin.math.cos
 
 internal object MeetingInformationVisuals {
@@ -19,6 +21,35 @@ internal object MeetingInformationVisuals {
         InformationType.SOUND -> "SpeakerHighGrunge"
         InformationType.ACCIDENT -> "WarningGrunge"
     }
+
+    fun description(info: Information): String = buildList {
+        add(ReadOnly.prop("InfoBubbleUI-type-${info.type}"))
+        info.action?.let {
+            add(ReadOnly.prop("InfoBubbleUI-tooltip-action").format(ReadOnly.prop(it::class.simpleName!!)))
+        }
+        info.tgtCharacter?.let {
+            add(ReadOnly.prop("InfoBubbleUI-tooltip-character").format(ReadOnly.charProp(it)))
+        }
+        info.auxCharacter?.let {
+            add(ReadOnly.prop("InformationDetail-other-character").format(ReadOnly.charProp(it)))
+        }
+        info.tgtParty?.let { add(ReadOnly.prop("InformationDetail-party").format(partyName(it))) }
+        info.auxParty?.let { add(ReadOnly.prop("InformationDetail-other-party").format(partyName(it))) }
+        if (info.tgtPlace.isNotEmpty())
+            add(ReadOnly.prop("InfoBubbleUI-tooltip-place").format(ReadOnly.placeProp(info.tgtPlace)))
+        info.tgtApparatusName?.let {
+            add(ReadOnly.prop("InfoBubbleUI-tooltip-apparatus").format(ReadOnly.appProp(it)))
+        }
+        if (info.type == InformationType.CASUALTY || info.type == InformationType.HUMAN_RESOURCES ||
+            info.type == InformationType.MUTUALITY || info.type == InformationType.PARTY_MUTUALITY
+        ) add(ReadOnly.prop("InfoBubbleUI-tooltip-amount").format(info.amount))
+        info.resources.toHashMap().entries.sortedBy { it.key }.forEach { (name, amount) ->
+            add(ReadOnly.prop("InfoBubbleUI-tooltip-resource").format(ReadOnly.itemProp(name), amount))
+        }
+    }.joinToString(" | ")
+
+    private fun partyName(name: String): String =
+        ReadOnly.getAllPropsFromBundle("ui").getProperty(name, name)
 
     fun armAlpha(position: Float, elapsed: Float): Float {
         val phase = position - elapsed / FLOW_PERIOD

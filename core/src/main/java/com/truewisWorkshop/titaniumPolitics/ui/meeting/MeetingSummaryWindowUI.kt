@@ -5,7 +5,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Align
-import com.titaniumPolitics.game.core.AgendaType
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.MeetingAgenda
@@ -139,25 +138,8 @@ class MeetingSummaryWindowUI : WindowUI("MeetingSummaryUI-title") {
     }
 
     private fun agendaTitle(agenda: MeetingAgenda): String {
-        val typeTitle = when (agenda.type) {
-            AgendaType.PROOF_OF_WORK -> ReadOnly.prop("NewAgendaUI-proofOfWork")
-            AgendaType.PRAISE -> ReadOnly.prop("NewAgendaUI-praise")
-            AgendaType.DENOUNCE -> ReadOnly.prop("NewAgendaUI-denounce")
-            AgendaType.PRAISE_PARTY -> ReadOnly.prop("NewAgendaUI-praiseParty")
-            AgendaType.DENOUNCE_PARTY -> ReadOnly.prop("NewAgendaUI-denounceParty")
-            AgendaType.REQUEST -> ReadOnly.prop("NewAgendaUI-request")
-            AgendaType.PROMISE -> ReadOnly.prop("NewAgendaUI-promise")
-            AgendaType.NOMINATE -> ReadOnly.prop("NewAgendaUI-nominate")
-            AgendaType.BUDGET_PROPOSAL -> ReadOnly.prop("NewAgendaUI-budgetProposal")
-            AgendaType.APPOINT_MEETING -> ReadOnly.prop("NewAgendaUI-scheduleMeeting")
-            AgendaType.FIRE_MANAGER -> ReadOnly.prop("NewAgendaUI-fireManager")
-            AgendaType.POLICY_CHANGE -> ReadOnly.prop("NewAgendaUI-policyChange")
-        }
-        val subject = agenda.subjectParams["character"]?.let { " (${ReadOnly.charProp(it)})" }
-            ?: agenda.subjectParams["party"]?.let { " (${ReadOnly.prop(it)})" }
-            ?: agenda.subjectParams["policy"]?.let { " (${ReadOnly.prop("policy-$it")})" }
-            ?: ""
-        return typeTitle + subject
+        val subject = AgendaPresentation.subject(agenda)?.let { " ($it)" } ?: ""
+        return AgendaPresentation.title(agenda) + subject
     }
 
     private fun addSectionTitle(content: Table, text: String, columns: Int) {

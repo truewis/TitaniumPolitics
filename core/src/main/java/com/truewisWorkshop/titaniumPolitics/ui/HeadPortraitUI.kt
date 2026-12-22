@@ -26,6 +26,7 @@ class HeadPortraitUI(character: String, var gameState: GameState) : Table(defaul
     //This serves as a refresh trigger for the UI.
     var tgtCharacter = character
         set(value) {
+            if (field != value) speechUI.clearSpeech()
             field = value
             portrait.tgtCharacter = tgtCharacter
             positionLabel.setText(characterTitle)
@@ -39,7 +40,6 @@ class HeadPortraitUI(character: String, var gameState: GameState) : Table(defaul
 
 
     val refresh = { state: GameState ->
-        speechUI.clearSpeech()
         //Display emoji based on event conditions.
         speechUI.displayEmoji(state.eventSystem.displayEmoji(tgtCharacter))
     }
@@ -74,6 +74,7 @@ class HeadPortraitUI(character: String, var gameState: GameState) : Table(defaul
     //Override this method instead of remove, remove is not called properly.
     override fun setParent(parent: Group?) {
         if (parent == null) {
+            speechUI.clearSpeech()
             gameState.updateUI -= refresh
         }
         super.setParent(parent)

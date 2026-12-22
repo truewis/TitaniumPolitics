@@ -14,13 +14,13 @@ class PortraitUI(character: String, var gameState: GameState) : Table(defaultSki
     val speechUI = SpeechUI()
     var tgtCharacter = character
         set(value) {
+            if (field != value) speechUI.clearSpeech()
             field = value
             portrait.tgtCharacter = tgtCharacter
         }
 
 
     val refresh = { state: GameState ->
-        speechUI.clearSpeech()
         //Display emoji based on event conditions.
         if (state.characters[tgtCharacter]?.isUnconscious == true) {
             speechUI.displayEmoji(SpeechUI.EmojiType.UNCONSCIOUS)
@@ -45,6 +45,7 @@ class PortraitUI(character: String, var gameState: GameState) : Table(defaultSki
     //Override this method instead of remove, remove is not called properly.
     override fun setParent(parent: Group?) {
         if (parent == null) {
+            speechUI.clearSpeech()
             gameState.updateUI -= refresh
         }
         super.setParent(parent)

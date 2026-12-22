@@ -6,13 +6,7 @@ import com.badlogic.gdx.scenes.scene2d.actions.Actions
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.rafaskoberg.gdx.typinglabel.TypingLabel
 import com.rafaskoberg.gdx.typinglabel.TypingListener
-import com.titaniumPolitics.game.core.AgendaType
 import com.titaniumPolitics.game.core.ReadOnly
-import com.titaniumPolitics.game.core.gameActions.AddInfo
-import com.titaniumPolitics.game.core.gameActions.EndSpeech
-import com.titaniumPolitics.game.core.gameActions.GameAction
-import com.titaniumPolitics.game.core.gameActions.NewAgenda
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import ktx.scene2d.KTable
@@ -21,15 +15,27 @@ import ktx.scene2d.container
 import ktx.scene2d.image
 import ktx.scene2d.scene2d
 import ktx.scene2d.stack
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 
 class SpeechUI : Table(defaultSkin), KTable {
 
-    private val onSpeechEnd = arrayListOf<() -> Unit>()
-    @Volatile
-    private var holdSeconds = 1f
-    private val speech = TypingLabel("", defaultSkin, "description").apply {
+    data class Line(val text: String, val holdSeconds: Float = 1f)
+
+    private var currentLine: Line? = null
+    private val sequence: SpeechSequence<Line> = SpeechSequence(
+        showLine = { line ->
+            currentLine = line
+            bubble.isVisible = true
+            speech.restart("${line.text} ")
+        },
+        hide = {
+            speech.clearActions()
+            currentLine = null
+            bubble.isVisible = false
+        }
+    )
+    private val speech: TypingLabel = TypingLabel("", defaultSkin, "description").apply {
         setFontScale(0.4f)
         color = Color.WHITE
         wrap = true
@@ -39,13 +45,12 @@ class SpeechUI : Table(defaultSkin), KTable {
             }
 
             override fun end() {
-                if (this@apply.originalText.isEmpty()) return // If text is empty, do nothing. End event is triggered when label is initialized with empty text.
+                val line = currentLine ?: return
                 addAction(
                     Actions.sequence(
-                        Actions.delay(holdSeconds),
+                        Actions.delay(line.holdSeconds),
                         Actions.run {
-                            clearSpeech()
-                            onSpeechEnd.forEach { it() }
+                            sequence.advance()
                         }
                     )
                 )
@@ -65,33 +70,31 @@ class SpeechUI : Table(defaultSkin), KTable {
     /**
      * Display speech from the engine thread.
      */
-    @Synchronized
     fun displaySpeech(text: String, holdSeconds: Float = 1f) {
-        runBlocking {
-            this@SpeechUI.holdSeconds = holdSeconds
-            bubble.isVisible = true
-            println("Displaying speech: $text")
-            Gdx.app.postRunnable {
-                speech.restart("$text ")// Add a space to ensure the last word is rendered.
-            }
-            suspendCoroutine { continuation ->
-                onSpeechEnd.clear()
-                onSpeechEnd +=
-                    {
-                        try {
-                            continuation.resume(Unit)
-                            println("Speech Continuation resumed.")
-                        } catch (e: IllegalStateException) {
-                            // This can happen if the coroutine was already resumed.
-                            println("Speech Continuation was already resumed!")
-                        }
-                    }
-
+        val finished = CountDownLatch(1)
+        val error = AtomicReference<Throwable>()
+        Gdx.app.postRunnable {
+            try {
+                displaySpeechSequence(listOf(Line(text, holdSeconds))) {
+                    error.set(it)
+                    finished.countDown()
+                }
+            } catch (e: Throwable) {
+                error.set(e)
+                finished.countDown()
             }
         }
+        finished.await()
+        error.get()?.let { throw it }
+    }
+
+    /** Starts a sequence on the render thread and invokes completion on finish or cancellation. */
+    fun displaySpeechSequence(lines: List<Line>, onFinished: (Throwable?) -> Unit) {
+        sequence.start(lines, onFinished)
     }
 
     val bubble = scene2d.stack {
+        isVisible = false
         image("textbubble") {
             setColor(0f, 0f, 0f, 0.7f) // Semi-transparent bubble
         }
@@ -146,8 +149,7 @@ class SpeechUI : Table(defaultSkin), KTable {
     }
 
     fun clearSpeech() {
-        bubble.isVisible = false
-        //speech.setText("") Do not, as it will trigger the end event again immediately.
+        sequence.cancel()
     }
 
     init {
