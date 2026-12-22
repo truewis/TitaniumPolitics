@@ -1,11 +1,14 @@
 package com.titaniumPolitics.game
 
 import com.titaniumPolitics.game.core.GameState
+import com.titaniumPolitics.game.core.GameEngine
 import com.titaniumPolitics.game.core.AgendaType
 import com.titaniumPolitics.game.core.MeetingAgenda
 import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.NPCRoutines.AttendDivisionElectionRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.AddInfoToAgendaRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.AttendDivisionMeetingRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.AttendPrivateMeetingRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.LeadDivisionElectionRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.Routine
 import com.titaniumPolitics.game.core.NPCRoutines.WorkAnonRoutine
@@ -17,6 +20,10 @@ import com.titaniumPolitics.game.core.gameActions.Wait
 import com.titaniumPolitics.game.core.gameActions.FinishNomination
 import com.titaniumPolitics.game.core.gameActions.StartVoting
 import com.titaniumPolitics.game.core.gameActions.AddInfo
+import com.titaniumPolitics.game.core.gameActions.Intercept
+import com.titaniumPolitics.game.core.gameActions.EndSpeech
+import com.titaniumPolitics.game.core.gameActions.EndMeeting
+import com.titaniumPolitics.game.core.gameActions.LeaveMeeting
 import com.titaniumPolitics.game.debugTools.Logger
 import org.junit.jupiter.api.Assertions.assertFalse
 import kotlinx.serialization.json.Json
@@ -30,6 +37,274 @@ import java.nio.file.Files
 import java.util.Locale
 
 class ElectionTestSceneTest {
+    @Test
+    fun divisionConferenceStartsWithLeaderAndNoAutomaticAgenda() {
+        val state = loadElectionState()
+        try {
+            val meeting = state.ongoingMeetings.values.single()
+            state.removeOngoingMeeting(meeting.ID)
+            meeting.currentCharacters.clear()
+            meeting.currentSpeaker = null
+            meeting.type = Meeting.MeetingType.DIVISION_DAILY_CONFERENCE
+            state.parties["infrastructure"]!!.changeLeader("Rui")
+            state.addScheduledMeeting(meeting)
+
+            assertFalse(StartMeeting("Vaeme", meeting.place, state).isValid())
+            val start = StartMeeting("Rui", meeting.place, state)
+            assertTrue(start.isValid())
+            start.execute()
+            assertEquals("Rui", meeting.currentSpeaker)
+            assertTrue(meeting.agendas.isEmpty())
+            assertNull(meeting.currentAgenda)
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
+    fun meetingRoutinesInterruptForAnAllysOtherAgenda() {
+        for (type in listOf(Meeting.MeetingType.TALK, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE)) {
+            val state = loadElectionState()
+            try {
+                val meeting = state.ongoingMeetings.values.single()
+                meeting.type = type
+                meeting.currentSpeaker = "ctrler"
+                meeting.currentAttention = 20
+                val current = MeetingAgenda(AgendaType.PRAISE, "ctrler", hashMapOf("character" to "Yuhoa"))
+                val allied = MeetingAgenda(AgendaType.PRAISE, "Rui", hashMapOf("character" to "Krailin"))
+                meeting.agendas.addAll(listOf(current, allied))
+                meeting.setCurrentAgenda(current)
+                state.setMutuality("Vaeme", "ctrler", 0.0 - state.getMutuality("Vaeme", "ctrler"), "test")
+                state.setMutuality("Vaeme", "Rui", 90.0 - state.getMutuality("Vaeme", "Rui"), "test")
+                val routine = if (type == Meeting.MeetingType.TALK)
+                    AttendPrivateMeetingRoutine(scheduledMeetingName = state.meetingName(meeting))
+                else AttendDivisionMeetingRoutine(state.meetingName(meeting))
+                routine.injectParent(state)
+
+                val action = routine.executeInMeeting("Vaeme", meeting.place)
+                assertTrue(action is Intercept, "$type: $action")
+                action as Intercept
+                assertTrue(action.isValid())
+                assertSame(allied, meeting.agendas[action.agendaIndex!!])
+                action.execute()
+                assertSame(allied, meeting.currentAgenda)
+            } finally {
+                state.destroy()
+            }
+        }
+    }
+
+    @Test
+    fun meetingRoutinesInterruptWithTheirOwnValidProposalWhenNoAllyAgendaExists() {
+        for (type in listOf(Meeting.MeetingType.TALK, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE)) {
+            val state = loadElectionState()
+            try {
+                val meeting = state.ongoingMeetings.values.single()
+                meeting.type = type
+                meeting.currentSpeaker = "ctrler"
+                meeting.currentAttention = 20
+                val current = MeetingAgenda(AgendaType.PRAISE, "ctrler", hashMapOf("character" to "Yuhoa"))
+                meeting.agendas.add(current)
+                meeting.setCurrentAgenda(current)
+                state.setMutuality("Vaeme", "ctrler", -state.getMutuality("Vaeme", "ctrler"), "test")
+                val routine = if (type == Meeting.MeetingType.TALK)
+                    AttendPrivateMeetingRoutine(scheduledMeetingName = state.meetingName(meeting))
+                else AttendDivisionMeetingRoutine(state.meetingName(meeting))
+                routine.injectParent(state)
+                val action = routine.executeInMeeting("Vaeme", meeting.place)
+                assertTrue(action is Intercept, "$type: $action")
+                action as Intercept
+                assertTrue(action.isValid())
+                assertTrue(action.newAgenda != null)
+                action.execute()
+                assertSame(action.newAgenda, meeting.currentAgenda)
+            } finally {
+                state.destroy()
+            }
+        }
+    }
+
+    @Test
+    fun electionInterceptionProposesANominationInsteadOfUnrelatedGossip() {
+        val state = loadElectionState()
+        try {
+            val meeting = state.ongoingMeetings.values.single()
+            meeting.currentAttention = 20
+            state.setMutuality("Vaeme", "ctrler", -state.getMutuality("Vaeme", "ctrler"), "test")
+            val routine = AttendDivisionElectionRoutine(state.meetingName(meeting)).apply { injectParent(state) }
+            val action = routine.executeInMeeting("Vaeme", meeting.place)
+            assertTrue(action is Intercept)
+            action as Intercept
+            assertTrue(action.isValid())
+            assertEquals(AgendaType.NOMINATE, action.newAgenda!!.type)
+            action.execute()
+            assertEquals(AgendaType.NOMINATE, meeting.currentAgenda!!.type)
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
+    fun interceptionMustSwitchAgendaAndCanProposeNewAgenda() {
+        val state = loadElectionState()
+        try {
+            val meeting = state.ongoingMeetings.values.single()
+            meeting.currentAttention = 0
+            val first = MeetingAgenda(AgendaType.PRAISE, "ctrler", hashMapOf("character" to "Yuhoa"))
+            val second = MeetingAgenda(AgendaType.DENOUNCE, "Krailin", hashMapOf("character" to "Rui"))
+            meeting.agendas.addAll(listOf(first, second))
+            meeting.setCurrentAgenda(first)
+
+            val intercept = Intercept("Vaeme", meeting.place, state)
+            assertFalse(intercept.isValid())
+            intercept.agendaIndex = 0
+            assertFalse(intercept.isValid())
+            intercept.agendaIndex = null
+            intercept.newAgenda = first.copy()
+            assertFalse(intercept.isValid())
+            intercept.newAgenda = null
+            intercept.agendaIndex = 20
+            assertFalse(intercept.isValid())
+            intercept.agendaIndex = 1
+            intercept.newAgenda = first.copy()
+            assertFalse(intercept.isValid())
+            intercept.newAgenda = null
+            assertTrue(intercept.isValid())
+            intercept.execute()
+            assertSame(second, meeting.currentAgenda)
+            assertEquals("Vaeme", meeting.currentSpeaker)
+            assertFalse(intercept.isValid())
+
+            meeting.currentAttention = 0
+            val proposal = MeetingAgenda(AgendaType.PRAISE, "Krailin", hashMapOf("character" to "Vaeme"))
+            val propose = Intercept("Krailin", meeting.place, state).apply { newAgenda = proposal }
+            assertFalse(propose.canIntercept())
+            assertEquals(ReadOnly.prop("intercept-cooldown"), propose.invalidReason)
+            assertFalse(propose.isValid())
+            val savedMeeting = Json.decodeFromString(Meeting.serializer(), Json.encodeToString(Meeting.serializer(), meeting))
+            assertTrue(savedMeeting.interceptionBlocked)
+            assertEquals("Vaeme", savedMeeting.currentSpeaker)
+            meeting.currentSpeaker = "Vaeme"
+            assertTrue(meeting.interceptionBlocked)
+            val handoff = EndSpeech("Vaeme", meeting.place, "ctrler", state)
+            assertTrue(handoff.isValid())
+            handoff.execute()
+            assertFalse(meeting.interceptionBlocked)
+            assertTrue(propose.isValid())
+            val before = state.characters["Krailin"]!!.frozen
+            val duration = propose.expectedDuration
+            val normalProposal = NewAgenda("Krailin", meeting.place, state).apply { agenda = proposal }
+            assertTrue(propose.deltaWill().containsAll(normalProposal.deltaWill()))
+            propose.execute()
+            assertSame(proposal, meeting.currentAgenda)
+            assertEquals(3, meeting.agendas.size)
+            assertEquals("Krailin", meeting.currentSpeaker)
+            assertEquals(before + duration, state.characters["Krailin"]!!.frozen)
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
+    fun endingSpeechRequiresAnotherCurrentParticipant() {
+        val state = loadElectionState()
+        try {
+            val meeting = state.ongoingMeetings.values.single()
+            assertFalse(EndSpeech("ctrler", meeting.place, "ctrler", state).isValid())
+            assertFalse(EndSpeech("ctrler", meeting.place, "infrastructure-Anon-outerBarrierEast", state).isValid())
+            assertFalse(EndSpeech("Vaeme", meeting.place, "Rui", state).isValid())
+            assertTrue(EndSpeech("ctrler", meeting.place, "Vaeme", state).isValid())
+            meeting.currentCharacters.remove("Vaeme")
+            assertFalse(EndSpeech("ctrler", meeting.place, "Vaeme", state).isValid())
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
+    fun meetingSafeFallbackHandlesSpeakersAndListeners() {
+        val state = loadElectionState()
+        try {
+            val meeting = state.ongoingMeetings.values.single()
+            val agent = state.nonPlayerAgents["Vaeme"] as NonPlayerAgent
+            assertTrue(agent.meetingSafeFallback() is Wait)
+            meeting.type = Meeting.MeetingType.TALK
+            meeting.currentSpeaker = "Vaeme"
+            val handoff = agent.meetingSafeFallback()
+            assertTrue(handoff is EndSpeech)
+            assertTrue(handoff.isValid())
+            assertTrue((handoff as EndSpeech).nextSpeaker in meeting.currentCharacters - "Vaeme")
+            meeting.currentCharacters.retainAll(setOf("Vaeme"))
+            val end = agent.meetingSafeFallback()
+            assertTrue(end is EndMeeting)
+            assertTrue(end.isValid())
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
+    fun failedRoutineHandsOffWhenNpcIsSpeaker() {
+        val state = loadElectionState()
+        try {
+            val meeting = state.ongoingMeetings.values.single()
+            meeting.type = Meeting.MeetingType.TALK
+            meeting.currentSpeaker = "Vaeme"
+            val agent = state.nonPlayerAgents["Vaeme"] as NonPlayerAgent
+            agent.routines.clear()
+            agent.routines.add(WorkAnonRoutine("outerBarrierEast").apply { failed() })
+            val action = agent.chooseAction()
+            assertTrue(action is EndSpeech, "Expected handoff after routine failure, got $action")
+            assertTrue(action.isValid())
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
+    fun cancelMissedMeetingHandlesNpcWithoutRoutines() {
+        val state = loadElectionState()
+        try {
+            val name = "Vaeme"
+            val agent = state.nonPlayerAgents[name] as NonPlayerAgent
+            agent.routines.clear()
+            val character = state.characters[name]!!
+            if (character.history.isEmpty()) character.history.add("test")
+            val meeting = Meeting(0, Meeting.MeetingType.TALK, hashSetOf(name), character.place.name)
+            state.addScheduledMeeting(meeting)
+            state.time = ReadOnly.constInt("MeetingStartTolerance") + 1
+            val engine = GameEngine(state)
+            engine.cancelMeetings()
+            assertFalse(meeting.ID in state.scheduledMeetings)
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
+    fun interruptionCooldownEndsWhenSpeakerLeaves() {
+        val state = loadElectionState()
+        try {
+            val meeting = state.ongoingMeetings.values.single()
+            meeting.type = Meeting.MeetingType.TALK
+            meeting.currentAttention = 0
+            val first = MeetingAgenda(AgendaType.PRAISE, "ctrler", hashMapOf("character" to "Yuhoa"))
+            val second = MeetingAgenda(AgendaType.DENOUNCE, "Krailin", hashMapOf("character" to "Rui"))
+            meeting.agendas.addAll(listOf(first, second))
+            meeting.setCurrentAgenda(first)
+            val intercept = Intercept("Vaeme", meeting.place, state).apply { agendaIndex = 1 }
+            assertTrue(intercept.isValid())
+            intercept.execute()
+            assertTrue(meeting.interceptionBlocked)
+            val leave = LeaveMeeting("Vaeme", meeting.place, state)
+            assertTrue(leave.isValid())
+            leave.execute()
+            assertFalse(meeting.interceptionBlocked)
+        } finally {
+            state.destroy()
+        }
+    }
+
     @Test
     fun attendeesHaveTwoPrivatePreparedPiecesRelevantToNominations() {
         val state = loadElectionState()

@@ -4,6 +4,7 @@ import com.titaniumPolitics.game.core.NPCRoutines.IMeetingRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.MeetingRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.Routine
 import com.titaniumPolitics.game.core.gameActions.EndSpeech
+import com.titaniumPolitics.game.core.gameActions.EndMeeting
 import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.core.gameActions.LeaveMeeting
 import com.titaniumPolitics.game.core.gameActions.Wait
@@ -43,9 +44,23 @@ sealed class Agent : GameStateElement() {
                 }
             }
 
-            return Wait(name, place)
+            return meetingSafeFallback()
         }
         return null
+    }
+
+    internal fun meetingSafeFallback(): GameAction {
+        val meeting = character.currentMeeting
+        if (meeting?.currentSpeaker == name) {
+            val nextSpeaker = meeting.currentCharacters.firstOrNull { it != name }
+            if (nextSpeaker != null) return EndSpeech(name, place, nextSpeaker, parent)
+            val endMeeting = EndMeeting(name, place, parent)
+            check(endMeeting.isValid()) {
+                "Speaker $name has no other participant to hand off to and cannot end ${meeting.type}."
+            }
+            return endMeeting
+        }
+        return Wait(name, place)
     }
 
     open fun printStatus(): String {

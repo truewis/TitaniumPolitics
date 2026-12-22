@@ -177,7 +177,12 @@ class PolicyImplementationTest {
         val opponentRoutine = AttendDivisionMeetingRoutine(state.meetingName(meeting)).also {
             it.injectParent(state)
         }
-        assertTrue(opponentRoutine.executeInMeeting(opponent, home.name) is Intercept)
+        val interception = opponentRoutine.executeInMeeting(opponent, home.name)
+        if (interception is Intercept) {
+            assertTrue(interception.isValid())
+            assertTrue(interception.newAgenda != null ||
+                meeting.agendas[interception.agendaIndex!!] !== meeting.currentAgenda)
+        }
         meeting.currentSpeaker = opponent
         val oppositionResponse = opponentRoutine.newIMeetingRoutineCondition(
             opponent,

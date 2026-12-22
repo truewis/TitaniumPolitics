@@ -31,8 +31,9 @@ data class EndSpeech(override val sbjCharacter: String, override val tgtPlace: S
     }
 
     override fun isValid(): Boolean {
-        val meeting = parent.characters[sbjCharacter]!!.currentMeeting!!
-        return meeting.currentSpeaker == sbjCharacter && nextSpeaker != sbjCharacter
+        val meeting = parent.characters[sbjCharacter]?.currentMeeting ?: return false
+        return meeting.currentSpeaker == sbjCharacter && sbjCharacter in meeting.currentCharacters &&
+            reason(nextSpeaker != sbjCharacter && nextSpeaker in meeting.currentCharacters, "endSpeech-invalidSpeaker")
     }
 
     override fun deltaWill(): MutualityMatrix {

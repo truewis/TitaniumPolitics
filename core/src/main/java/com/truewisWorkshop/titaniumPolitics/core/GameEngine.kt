@@ -482,7 +482,7 @@ class GameEngine(val gameState: GameState) {
                             tgtMidnight + 9 * 3600 / DT /*9 in the morning*/,
                             Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
                             place = party.home!!,
-                            scheduledCharacters = party.directorMembers //Without low level members
+                            scheduledCharacters = (party.directorMembers + party.leader!!).toHashSet()
                         ).also { it.involvedParty = party.name }
 
                         gameState.addScheduledMeeting(conference)
@@ -769,7 +769,7 @@ class GameEngine(val gameState: GameState) {
                             "\t\tunder ${(nonPlayerAgents[ch] as NonPlayerAgent).printStatus()}",
                             Logger.LogLevel.INFO
                         )
-                        (nonPlayerAgents[ch] as NonPlayerAgent).routines[0].variables.forEach { (key, value) ->
+                        (nonPlayerAgents[ch] as NonPlayerAgent).routines.firstOrNull()?.variables?.forEach { (key, value) ->
                             Logger.write("\t\t$key: $value", Logger.LogLevel.INFO)
                         }
                     }

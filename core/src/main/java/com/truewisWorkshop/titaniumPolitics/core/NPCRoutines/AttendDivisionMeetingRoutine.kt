@@ -8,7 +8,6 @@ import kotlinx.serialization.Serializable
 class AttendDivisionMeetingRoutine(override val meetingName: String) : MeetingRoutine() {
     var try_support_salary = 0
     private val triedPolicyResponses = hashSetOf<String>()
-    private val triedPolicyInterceptions = hashSetOf<String>()
     private val triedRequestResponses = hashSetOf<String>()
 
     init {
@@ -88,26 +87,6 @@ class AttendDivisionMeetingRoutine(override val meetingName: String) : MeetingRo
             //If the meeting is not boring, but the mutuality to the speaker is low, intercept the speaker.
             if (sharedMeetingEndCondition())
                 return LeaveMeeting(name, place)
-            val policyAgenda = meeting.currentAgenda?.takeIf {
-                it.type == AgendaType.POLICY_CHANGE && it.author != name
-            }
-            if (policyAgenda != null) {
-                val policy = policyAgenda.subjectParams["policy"]
-                val stance = policy?.let {
-                    PolicyCatalog.preferenceScore(party, it, name, policyAgenda.author)
-                } ?: 0.0
-                val agendaKey = policyAgendaKey(policyAgenda)
-                if (stance <= -PolicyCatalog.POLICY_STANCE_THRESHOLD &&
-                    agendaKey !in triedPolicyInterceptions
-                ) {
-                    Intercept(name, place, gState).also {
-                        if (it.isValid()) {
-                            triedPolicyInterceptions += agendaKey
-                            return it
-                        }
-                    }
-                }
-            }
             return interceptCondition(name, place)
         } else {
             //0. Execute a command if there is any. Here, we can move to the place actively if the command is not in the current place.

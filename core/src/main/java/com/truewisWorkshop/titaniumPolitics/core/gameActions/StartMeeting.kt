@@ -20,7 +20,11 @@ data class StartMeeting(override val sbjCharacter: String, override val tgtPlace
                         && it.value.place == tgtPlace
             }
                 .filter { !parent.ongoingMeetings.containsKey(it.key) }
-                .filter { it.value.scheduledCharacters.contains(sbjCharacter) }.keys.firstOrNull()
+                .filter { it.value.scheduledCharacters.contains(sbjCharacter) }
+                .filter {
+                    it.value.type != Meeting.MeetingType.DIVISION_DAILY_CONFERENCE ||
+                        parent.parties[it.value.involvedParty]?.leader == sbjCharacter
+                }.keys.firstOrNull()
 
     override fun chooseParams() {
 
@@ -80,7 +84,7 @@ data class StartMeeting(override val sbjCharacter: String, override val tgtPlace
                 (parent.scheduledMeetings[targetMeeting]!!.type != Meeting.MeetingType.DIVISION_LEADER_ELECTION || //Beware that division leader elections can only be started by the controller.
                         sbjCharacter == "ctrler")
 
-        //NOTICE: The subject character need not be the leader of the party. This way meetings are more flexible and can be initiated by any character who is scheduled to attend the meeting.
+        //Division conferences are opened by the division leader; other scheduled meetings remain flexible.
     }
 
 }

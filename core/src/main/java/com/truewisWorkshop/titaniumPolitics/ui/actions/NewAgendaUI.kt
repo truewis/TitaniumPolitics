@@ -15,6 +15,8 @@ import com.badlogic.gdx.utils.Array
 import com.titaniumPolitics.game.core.*
 import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.core.gameActions.NewAgenda
+import com.titaniumPolitics.game.core.gameActions.Intercept
+import com.titaniumPolitics.game.ui.meeting.AgendaPresentation
 import com.titaniumPolitics.game.ui.widget.ActionSelectButton
 import com.titaniumPolitics.game.ui.widget.ActionSheetUI
 import com.titaniumPolitics.game.ui.widget.CharacterSelectButton
@@ -25,19 +27,34 @@ import ktx.scene2d.Scene2DSkin.defaultSkin
 import kotlin.collections.get
 
 
-class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) :
-    ActionSheetUI("NewAgendaTitle", gameState, actionCallback) {
+class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit, val interceptMode: Boolean = false) :
+    ActionSheetUI(if (interceptMode) "Intercept" else "NewAgendaTitle", gameState, actionCallback) {
     val sbjChar = gameState.characters[subject]!!
     var agenda: MeetingAgenda? = null
         set(value) {
             field = value
             if (value != null)
-                submitButton.refresh(
-                    NewAgenda(this.subject, this.tgtPlace, gameState).apply { agenda = value })
+                submitButton.refresh(if (interceptMode) {
+                    Intercept(subject, tgtPlace, gameState).apply { newAgenda = value }
+                } else {
+                    NewAgenda(subject, tgtPlace, gameState).apply { agenda = value }
+                })
 
 
         }
     private var availableAgendas = arrayOf<AgendaType>()
+    private val existingAgendaTable = scene2d.table {}
+    private val nominationTable = scene2d.table {
+        add(TitleLabel(ReadOnly.prop("NewAgendaUI-nominate"))).growX()
+        row()
+        add(CharacterSelectButton(
+            this@NewAgendaUI.sbjChar.currentMeeting!!.scheduledCharacters.intersect(
+                this@NewAgendaUI.gameState.parties[this@NewAgendaUI.sbjChar.currentMeeting!!.involvedParty]?.members ?: emptySet()
+            )
+        ) { character ->
+            this@NewAgendaUI.agenda = MeetingAgenda(AgendaType.NOMINATE, this@NewAgendaUI.subject, hashMapOf("character" to character))
+        }).size(180f)
+    }
     val agendaDetailStack: Stack
     private val actionSelButton = ActionSelectButton(this::setRequestAction)
     fun setRequestAction(action: GameAction) {
@@ -247,6 +264,17 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
 
     val st = scene2d.stack {
         table {
+            if (this@NewAgendaUI.interceptMode) {
+                add(ScrollPane(this@NewAgendaUI.existingAgendaTable).apply {
+                    setScrollingDisabled(true, false)
+                }).width(500f).height(140f)
+                row()
+                label(ReadOnly.prop("intercept-newAgenda"), "docTitle") {
+                    setFontScale(0.3f)
+                    color = Color.BLACK
+                }
+                row()
+            }
             this@NewAgendaUI.agendaSelectBox = buttonGroup(1, 1).also {
                 it.inCell.size(500f, 100f)
             }
@@ -265,6 +293,7 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
                 add(this@NewAgendaUI.fireTable)
                 add(this@NewAgendaUI.budgetProposalTable)
                 add(this@NewAgendaUI.policyChangeTable)
+                add(this@NewAgendaUI.nominationTable)
                 //TODO: also make changes to NewAgenda.kt.
             }
             row()
@@ -306,12 +335,47 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
         fireTable.isVisible = false
         budgetProposalTable.isVisible = false
         policyChangeTable.isVisible = false
+        nominationTable.isVisible = false
         agenda = null
+        submitButton.clearAction()
     }
 
 
     fun refresh(gameState: GameState) {
         agendaSelectBox.clear()
+        existingAgendaTable.clear()
+        if (interceptMode) {
+            val meeting = sbjChar.currentMeeting!!
+            existingAgendaTable.label(ReadOnly.prop("intercept-existingAgenda"), "docTitle") {
+                setFontScale(0.3f)
+                color = Color.BLACK
+            }
+            existingAgendaTable.row()
+            meeting.agendas.forEachIndexed { index, existing ->
+                if (existing !== meeting.currentAgenda) {
+                    existingAgendaTable.button("default") {
+                        label(
+                            listOfNotNull(AgendaPresentation.title(existing), AgendaPresentation.subject(existing),
+                                ReadOnly.charProp(existing.author)).joinToString(" - "),
+                            "docTitle"
+                        ) {
+                            setFontScale(0.2f)
+                            wrap = true
+                            it.width(450f)
+                        }
+                        addListener(object : ClickListener() {
+                            override fun clicked(event: InputEvent?, x: Float, y: Float) {
+                                this@NewAgendaUI.hideAllAgendaDetailsTable()
+                                this@NewAgendaUI.submitButton.refresh(
+                                    Intercept(this@NewAgendaUI.subject, this@NewAgendaUI.tgtPlace, gameState).apply { agendaIndex = index }
+                                )
+                            }
+                        })
+                    }.inCell.growX().height(60f)
+                    existingAgendaTable.row()
+                }
+            }
+        }
         refreshAvailableAgendaList(gameState)
         refreshPolicyCategories()
         // Maps requestable action names to the progression required to unlock them.
@@ -383,6 +447,7 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
                                         y: Float
                                     ) {
                                         this@NewAgendaUI.hideAllAgendaDetailsTable()
+                                        this@NewAgendaUI.nominationTable.isVisible = true
                                     }
                                 })
                             }

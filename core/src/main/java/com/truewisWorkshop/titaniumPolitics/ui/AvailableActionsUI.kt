@@ -564,7 +564,7 @@ class AvailableActionsUI(var gameState: GameState) : Table(defaultSkin), KTable 
                                     gameState.playerName,
                                     gameState.player.place.name
                                 )
-                                action.injectParent(gameState); if (checkValidity && !action.isValid()) {
+                                action.injectParent(gameState); if (checkValidity && !action.canIntercept()) {
                                     this@button.isDisabled = true
                                     tooltip.displayInvalidReason(action.invalidReason)
                                 }
@@ -572,7 +572,9 @@ class AvailableActionsUI(var gameState: GameState) : Table(defaultSkin), KTable 
                                 this@button.addListener(object : ChangeListener() {
                                     override fun changed(event: ChangeEvent, actor: Actor) {
                                         if (!this@button.isChecked) return
-                                        actionCallback(action)
+                                        val agendaUI = NewAgendaUI(gameState, actionCallback, interceptMode = true)
+                                        setActionSheet(agendaUI)
+                                        agendaUI.refresh(gameState)
                                     }
                                 })
                             }

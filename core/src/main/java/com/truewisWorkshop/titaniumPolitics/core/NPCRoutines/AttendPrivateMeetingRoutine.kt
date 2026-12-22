@@ -43,6 +43,7 @@ class AttendPrivateMeetingRoutine(
         place: String,
         subroutines: List<Routine>
     ): IMeetingRoutine? {
+        if (meeting.currentSpeaker != name) return null
         if (hasUnresolvedAgenda)
             return null //until my agenda is resolved, don't engage in other topics.
         supportProofOfWork(name)?.let { return it }
@@ -124,10 +125,13 @@ class AttendPrivateMeetingRoutine(
     }
 
     override fun executeInMeeting(name: String, place: String): GameAction {
+        if (hasUnresolvedAgenda && agenda != null && meeting.agendas.any { it === agenda || it == agenda }) {
+            hasUnresolvedAgenda = false
+        }
         if (meeting.currentSpeaker != name) {
             if (sharedMeetingEndCondition()) //Leave the meeting if it is boring or it is getting too long.
                 return LeaveMeeting(name, place)
-            return interceptCondition(name, place)
+            return interceptCondition(name, place, agenda.takeIf { hasUnresolvedAgenda })
         } else {
             //If it is my turn to speak
             //Check if I had an intention

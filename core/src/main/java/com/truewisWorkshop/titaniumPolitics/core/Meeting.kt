@@ -29,6 +29,11 @@ class Meeting(
     var startTime = 0 //The time when the meeting actually starts.
     var involvedParty: String? = null
     var currentSpeaker: String? = null
+        set(value) {
+            if (field != value) interceptionBlocked = false
+            field = value
+        }
+    var interceptionBlocked = false
     var currentAttention = 0
         set(value) {
             field = when {

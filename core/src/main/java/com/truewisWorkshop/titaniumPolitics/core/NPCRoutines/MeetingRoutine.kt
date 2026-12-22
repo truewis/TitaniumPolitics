@@ -362,7 +362,8 @@ sealed class MeetingRoutine : Routine() {
 
     fun interceptCondition(
         name: String,
-        place: String
+        place: String,
+        desiredAgenda: MeetingAgenda? = null
     ): GameAction {
         if (gState.getMutuality(
                 name,
@@ -371,9 +372,37 @@ sealed class MeetingRoutine : Routine() {
         )
             return Wait(name, place)
         else {
-            val action = Intercept(name, place).also { it.injectParent(gState) }
-            if (action.isValid())
-                return action
+            val candidates = meeting.agendas.withIndex()
+                .filter { it.value !== meeting.currentAgenda && it.value.author in gState.characters &&
+                    (it.value.author == name || gState.getMutNorm(name, it.value.author) > 0.1) }
+                .sortedByDescending { gState.getMutuality(name, it.value.author) }
+            candidates.forEach { candidate ->
+                val action = Intercept(name, place, gState).apply { agendaIndex = candidate.index }
+                if (action.isValid()) return action
+            }
+            val proposals = arrayListOf<MeetingAgenda>()
+            if (desiredAgenda != null) proposals.add(desiredAgenda)
+            if (meeting.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION) {
+                if (meeting.nominationFinishedTime == null) {
+                    electionNominee(name)?.let { nominee ->
+                        proposals.add(MeetingAgenda(AgendaType.NOMINATE, name, hashMapOf("character" to nominee)))
+                    }
+                }
+            } else {
+                val friends = meeting.currentCharacters.filter { it != name && it in gState.characters }
+                friends.maxByOrNull { gState.getMutuality(name, it) }?.let { friend ->
+                    if (gState.getMutuality(name, friend) > ReadOnly.const("FriendMutualityThreshold"))
+                        proposals.add(MeetingAgenda(AgendaType.PRAISE, name, hashMapOf("character" to friend)))
+                }
+                friends.minByOrNull { gState.getMutuality(name, it) }?.let { enemy ->
+                    if (gState.getMutNorm(name, enemy) < -0.1)
+                        proposals.add(MeetingAgenda(AgendaType.DENOUNCE, name, hashMapOf("character" to enemy)))
+                }
+            }
+            proposals.forEach { proposal ->
+                val action = Intercept(name, place, gState).apply { newAgenda = proposal }
+                if (action.isValid()) return action
+            }
             return Wait(name, place)
         }
     }

@@ -4,7 +4,6 @@ import com.titaniumPolitics.game.core.NPCRoutines.*
 import com.titaniumPolitics.game.core.ReadOnly.IDTH
 import com.titaniumPolitics.game.core.ReadOnly.const
 import com.titaniumPolitics.game.core.gameActions.GameAction
-import com.titaniumPolitics.game.core.gameActions.Wait
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
 
@@ -208,16 +207,16 @@ class NonPlayerAgent : Agent() {
             if (routines.isEmpty()) {
                 if (routineFailedThisDecision) {
                     Logger.write(
-                        "No routine remains for $name after a routine failure; waiting for the next turn.",
+                        "No routine remains for $name after a routine failure; using a meeting-safe fallback.",
                         Logger.LogLevel.CONDITION_VERBOSE
                     )
-                    return Wait(name, place)
+                    return meetingSafeFallback()
                 }
                 routineSettled = false
                 whenIdle()
                 if (routines.isEmpty()) {
                     Logger.write("There is truly nothing to do for $name. This is likely a bug.")
-                    return Wait(name, place)
+                    return meetingSafeFallback()
                 }
             }
         }

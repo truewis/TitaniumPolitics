@@ -59,4 +59,10 @@ class SubmitButton(private var action: GameAction? = null, var actionCallback: (
     fun refresh() {
         action?.let { refresh(it) }
     }
+
+    fun clearAction() {
+        action = null
+        isDisabled = true
+        isVisible = false
+    }
 }

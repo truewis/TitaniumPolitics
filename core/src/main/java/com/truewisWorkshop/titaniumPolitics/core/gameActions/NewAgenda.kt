@@ -18,6 +18,11 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
     lateinit var agenda: MeetingAgenda
 
     override fun execute() {
+        executeProposal()
+        super.execute()
+    }
+
+    internal fun executeProposal() {
         val meeting = parent.characters[sbjCharacter]!!.currentMeeting!!
         if (agenda.type == AgendaType.POLICY_CHANGE) {
             val party = parent.parties[meeting.involvedParty]!!
@@ -55,17 +60,20 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
             meeting.currentAttention + (10 * sbjCharObj.will / ReadOnly.const("mutualityMax")).toInt() - 20,
             0
         )
-        super.execute()
     }
 
 
-    override fun isValid(): Boolean {
+    override fun isValid(): Boolean = isValidProposal(false)
+
+    internal fun isValidProposal(intercepting: Boolean): Boolean {
         //People will be more interested in agendas related to their interest. However, this is handled in NPC class.
         val mt = parent.characters[sbjCharacter]!!.currentMeeting!!
+        if (!::agenda.isInitialized || agenda.author != sbjCharacter) return false
+        if (!intercepting && mt.currentSpeaker != sbjCharacter) return false
         val additionalNomination = mt.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION &&
             agenda.type == NOMINATE && mt.nominationFinishedTime == null &&
             mt.currentAgenda?.type == NOMINATE
-        if (!reason(mt.currentAgenda == null || additionalNomination, "newAgenda-CurrentAgendaExists"))
+        if (!reason(intercepting || mt.currentAgenda == null || additionalNomination, "newAgenda-CurrentAgendaExists"))
             return false
         if (!reason(mt.agendas.size < 4, "newAgenda-AgendaLimit"))
             return false //Idea Draft: A meeting can have at most 4 agendas.
