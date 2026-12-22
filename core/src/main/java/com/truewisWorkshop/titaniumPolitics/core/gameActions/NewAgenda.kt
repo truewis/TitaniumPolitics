@@ -165,7 +165,12 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
             AgendaType.PROMISE -> return agenda.attachedRequest != null &&
                     agenda.attachedRequest!!.issuedTo.singleOrNull() == sbjCharacter
 
-            AgendaType.NOMINATE -> return mt.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION && agenda.subjectParams["character"]!! in parent.parties[mt.involvedParty]!!.members
+            AgendaType.NOMINATE -> {
+                if (mt.type != Meeting.MeetingType.DIVISION_LEADER_ELECTION) return false
+                val nominee = agenda.subjectParams["character"] ?: return false
+                val party = mt.involvedParty?.let { parent.parties[it] } ?: return false
+                return nominee in party.members && nominee in mt.scheduledCharacters
+            }
             //You can choose the person to request, and one of the actions that the person can do. The command is issued immediately, and other people can opt in.
             //The below actions are executed by the leader. Party members can request the leader to do these actions.
             //"workingHoursChange" -> return mt.involvedParty != "" && mt.type == "divisionDailyConference" && parent.places[agenda.subjectParams["where"]]!!.responsibleParty == mt.involvedParty

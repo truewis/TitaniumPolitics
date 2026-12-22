@@ -28,21 +28,22 @@ sealed class Agent : GameStateElement() {
         //Leave meeting or conference if the routine was changed.
         //This allows the character to leave the meeting if it has a higher priority routine.
         if (routines.isEmpty()) return null
-        if (character.currentMeeting != null && routines.none {
-                it is MeetingRoutine && it.meetingName == parent.meetingName(
-                    character.currentMeeting!!
-                )
+        val currentMeeting = character.currentMeeting
+        if (currentMeeting != null && routines.none {
+                it is MeetingRoutine && it.meetingName == parent.meetingName(currentMeeting)
             }) {
             LeaveMeeting(name, place, parent).also {
                 if (it.isValid()) return it
             }
             //If leaving meeting is not possible, try ending speech.
-            EndSpeech(name, place, character.currentMeeting!!.currentCharacters.first { it != name }, parent).also {
-                if (it.isValid()) return it
+            val nextSpeaker = currentMeeting.currentCharacters.firstOrNull { it != name }
+            if (nextSpeaker != null) {
+                EndSpeech(name, place, nextSpeaker, parent).also {
+                    if (it.isValid()) return it
+                }
             }
 
-            //If neither leaving meeting nor ending speech is possible, throw an error.
-            throw IllegalStateException("Character $name is in a meeting but cannot leave it or end speech.")
+            return Wait(name, place)
         }
         return null
     }

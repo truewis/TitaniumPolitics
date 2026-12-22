@@ -17,7 +17,7 @@ class AgendaEffectsSaveTest {
     fun legacyScheduledAndOngoingCopiesReceiveTheSameNumber() {
         val source = Json.decodeFromString(
             GameState.serializer(),
-            File("../assets/saveAgendaEffects.json").readText()
+            File("../saves/fixtures/saveAgendaEffects.json").readText()
         )
         val original = source.ongoingMeetings.values.single()
         source.addScheduledMeeting(original)
@@ -49,7 +49,7 @@ class AgendaEffectsSaveTest {
         try {
             val state = Json.decodeFromString(
                 GameState.serializer(),
-                File("../assets/saveAgendaEffects.json").readText()
+                File("../saves/fixtures/saveAgendaEffects.json").readText()
             )
             gameState = state
             state.workingDirectory = workingDirectory.path

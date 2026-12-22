@@ -42,10 +42,33 @@ class NonPlayerAgent : Agent() {
         arrayListOf<Routine>()
 
     override fun chooseAction(): GameAction {
-        //1. High priority routine change
-        selectRoutine()
+        val currentMeeting = character.currentMeeting
+        if (currentMeeting?.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION && name in currentMeeting.currentCharacters) {
+            ensureElectionMeetingRoutine(currentMeeting)
+        } else {
+            //1. High priority routine change
+            selectRoutine()
+        }
         //2. Execute action according to the current routine. This includes low priority switching routines.
         return executeRoutine()
+    }
+
+    internal fun ensureElectionMeetingRoutine(meeting: Meeting) {
+        if (meeting.type != Meeting.MeetingType.DIVISION_LEADER_ELECTION ||
+            name !in meeting.scheduledCharacters ||
+            name !in meeting.currentCharacters
+        ) return
+
+        val meetingName = parent.meetingName(meeting)
+        if (routines.any {
+                it is AttendDivisionElectionRoutine && it.meetingName == meetingName && !it.failed && !it.success
+            }
+        ) return
+
+        routines.clear()
+        routines.add(AttendDivisionElectionRoutine(meetingName).apply {
+            routineStartTime = parent.time
+        })
     }
 
     //Also Check AnonAgent.kt
@@ -124,6 +147,7 @@ class NonPlayerAgent : Agent() {
         var routineSettled = false
         var loopCounter = 0
         var maxLoopCounter = 20
+        var routineFailedThisDecision = false
         while (!routineSettled) {
             loopCounter++
             if (loopCounter == maxLoopCounter) {
@@ -166,6 +190,7 @@ class NonPlayerAgent : Agent() {
             }
             routines.forEach {
                 if (it.failed) {
+                    routineFailedThisDecision = true
                     routineSettled = false
                     failRoutine(it)
                 }
@@ -178,6 +203,13 @@ class NonPlayerAgent : Agent() {
             removeList.clear()
             //////////////////////////////////
             if (routines.isEmpty()) {
+                if (routineFailedThisDecision) {
+                    Logger.write(
+                        "No routine remains for $name after a routine failure; waiting for the next turn.",
+                        Logger.LogLevel.CONDITION_VERBOSE
+                    )
+                    return Wait(name, place)
+                }
                 routineSettled = false
                 whenIdle()
                 if (routines.isEmpty()) {

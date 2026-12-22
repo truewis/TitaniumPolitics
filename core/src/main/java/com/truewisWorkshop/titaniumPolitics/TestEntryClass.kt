@@ -55,7 +55,9 @@ class TestEntryClass : ApplicationAdapter() {
     }
 
     lateinit var gState: GameState
-    val directory = "data" + Calendar.getInstance().time.toString("YYYYMMdd_HHmmss")
+    val directory = File(
+        "../saves/runs/data" + Calendar.getInstance().time.toString("YYYYMMdd_HHmmss")
+    ).path
     private val meetingProgress = hashMapOf<String, MeetingProgress>()
     private val completedMeetings = arrayListOf<CompletedMeeting>()
     private var totalAddInfoActions = 0
@@ -72,6 +74,9 @@ class TestEntryClass : ApplicationAdapter() {
 
     fun runFor2Days() {
         println("Working Directory = " + System.getProperty("user.dir"))
+        check(File(directory).mkdirs() || File(directory).isDirectory) {
+            "Could not create headless run directory: ${File(directory).absolutePath}"
+        }
         RequestInstrumentation.start()
         DowntimeTalkInstrumentation.start()
         PrivateMeetingAgendaPlannerInstrumentation.start()

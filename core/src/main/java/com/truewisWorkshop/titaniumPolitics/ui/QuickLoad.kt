@@ -7,6 +7,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.ClickListener
 import com.titaniumPolitics.game.EntryClass
 import com.titaniumPolitics.game.GameEngineThreadHandler
 import com.titaniumPolitics.game.core.GameEngine
+import com.titaniumPolitics.game.core.GameSaveStorage
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.debugTools.Logger
@@ -35,8 +36,9 @@ class QuickLoad() : Table(defaultSkin), KTable {
                     Logger.write("Loading saved game from $savedGamePath...", Logger.LogLevel.INFO)
                     val newGame = Json.decodeFromString(
                         GameState.serializer(),
-                        Gdx.files.internal(savedGamePath).readString()
+                        GameSaveStorage.readInternalOrExternal(savedGamePath)
                     ).also {
+                        it.workingDirectory = GameSaveStorage.newWorkingDirectory()
                         Logger.gState = it
                         Logger.init()
                         it.injectDependency()
@@ -52,7 +54,7 @@ class QuickLoad() : Table(defaultSkin), KTable {
             })
         }
         add(path).size(500f, 100f)
-        path.text = "saveBeforeMeeting.json" // Default path
+        path.text = "../saves/fixtures/saveBeforeMeeting.json"
     }
 
 

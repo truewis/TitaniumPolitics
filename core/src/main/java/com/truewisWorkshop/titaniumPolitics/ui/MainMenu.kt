@@ -18,6 +18,7 @@ import com.badlogic.gdx.utils.viewport.FitViewport
 import com.titaniumPolitics.game.EntryClass
 import com.titaniumPolitics.game.GameEngineThreadHandler
 import com.titaniumPolitics.game.core.GameEngine
+import com.titaniumPolitics.game.core.GameSaveStorage
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.debugTools.Logger
@@ -25,10 +26,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import ktx.scene2d.label
 import ktx.scene2d.scene2d
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -123,8 +120,7 @@ class MainMenu(val entry: EntryClass) : Stage(FitViewport(1920F, 1080F)) {
                 GameState.serializer(),
                 Gdx.files.internal(initGamePath).readString()
             ).also {
-                it.workingDirectory =
-                    "data" + Calendar.getInstance().time.toString("YYYYMMdd_HHmmss")//DO not put this statement when loading existing game or in initialize(); it will mess up with GameEngineTest.
+                it.workingDirectory = GameSaveStorage.newWorkingDirectory()
                 Logger.gState = it
                 Logger.init()
                 println("Loading complete.")
@@ -144,8 +140,9 @@ class MainMenu(val entry: EntryClass) : Stage(FitViewport(1920F, 1080F)) {
             println("Loading saved game from $savedGamePath...")
             newGame = Json.decodeFromString(
                 GameState.serializer(),
-                Gdx.files.internal(savedGamePath).readString()
+                GameSaveStorage.readInternalOrExternal(savedGamePath)
             ).also {
+                it.workingDirectory = GameSaveStorage.newWorkingDirectory()
                 Logger.gState = it
                 Logger.init()
                 it.debugDisableProgressionCheck = debugDisableProgressionCheck
@@ -162,11 +159,6 @@ class MainMenu(val entry: EntryClass) : Stage(FitViewport(1920F, 1080F)) {
         println("Starting game engine.")
         GameEngineThreadHandler.startEngine(newGame)
         entry.logStartupPhase("Start game", gameStarted)
-    }
-
-    private fun Date.toString(format: String, locale: Locale = Locale.getDefault()): String {
-        val formatter = SimpleDateFormat(format, locale)
-        return formatter.format(this)
     }
 
 

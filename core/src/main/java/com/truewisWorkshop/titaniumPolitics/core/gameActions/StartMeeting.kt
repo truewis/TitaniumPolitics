@@ -3,6 +3,7 @@ package com.titaniumPolitics.game.core.gameActions
 import com.titaniumPolitics.game.core.Character
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.Meeting
+import com.titaniumPolitics.game.core.NonPlayerAgent
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
 
@@ -46,6 +47,14 @@ data class StartMeeting(override val sbjCharacter: String, override val tgtPlace
                 "Interrupt: $it is forced to join by $sbjCharacter starting the meeting.",
                 Logger.LogLevel.INFO
             )
+        }
+        if (meeting.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION) {
+            meeting.currentCharacters
+                .filter { it in meeting.scheduledCharacters }
+                .forEach { attendee ->
+                    (parent.nonPlayerAgents[attendee] as? NonPlayerAgent)
+                        ?.ensureElectionMeetingRoutine(meeting)
+                }
         }
         Logger.write(
             "Meeting $oldTgtMeeting started by $sbjCharacter at ${parent.time} in $tgtPlace.",

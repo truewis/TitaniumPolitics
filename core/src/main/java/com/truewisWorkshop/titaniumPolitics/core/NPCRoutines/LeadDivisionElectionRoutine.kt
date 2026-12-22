@@ -43,9 +43,10 @@ class LeadDivisionElectionRoutine(override val meetingName: String) : MeetingRou
 
             //1. Nominate the person with the highest mutuality, if not nominated yet.
             //Note that nomination is only valid at the beginning of the conference.
-            val nominee = gState.characters.keys.filter { it != name && party.members.contains(it) }
-                .maxByOrNull { gState.getMutuality(name, it) }!!
-            if (meeting.agendas.none { it.type == AgendaType.NOMINATE && it.subjectParams["character"] == nominee } && meeting.time == gState.time) {
+            val nominee = gState.characters.keys.filter {
+                it != name && it in party.members && it in meeting.scheduledCharacters
+            }.maxByOrNull { gState.getMutuality(name, it) }
+            if (nominee != null && meeting.agendas.none { it.type == AgendaType.NOMINATE && it.subjectParams["character"] == nominee } && meeting.time == gState.time) {
                 NewAgenda(name, place, gState).also {
                     it.agenda =
                         MeetingAgenda(
