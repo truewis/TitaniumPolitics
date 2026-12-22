@@ -91,23 +91,22 @@ class Meeting(
         }
     }
 
-    fun finishNomination() {
+    fun finishNomination(currentTime: Int) {
         //This is called when the nomination is finished.
         //It will call the onCandidatesSet callbacks with the candidates.
         val candidates = agendas.filter { it.type == AgendaType.NOMINATE }
             .map { it.subjectParams["character"]!! }
             .toSet()
+        nominationFinishedTime = currentTime
         onCandidatesSet.forEach { it(candidates) }
-        //Set the nomination finished time to the current time.
-        nominationFinishedTime = time
-        Logger.write("Nomination finished at time $time with candidates: $candidates", Logger.LogLevel.INFO)
+        Logger.write("Nomination finished at time $currentTime with candidates: $candidates", Logger.LogLevel.INFO)
     }
 
     fun startVoting(gameState: GameState) {
         //involvedParty is not empty for divisionLeaderElections.
         val party = gameState.parties[involvedParty]!!
 
-        if (party.leader != "") {
+        if (!party.leader.isNullOrEmpty()) {
             Logger.write("The leader of the party $involvedParty exists as ${party.leader}, but the election is still happening.")
             throw IllegalStateException("The leader of the party $involvedParty exists as ${party.leader}, but the election is still happening.")
         }

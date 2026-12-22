@@ -15,7 +15,7 @@ data class FinishNomination(override val sbjCharacter: String, override val tgtP
     override fun execute() {
 
 
-        meeting!!.finishNomination()
+        meeting!!.finishNomination(parent.time)
         super.execute()
 
     }

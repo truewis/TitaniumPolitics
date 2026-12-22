@@ -13,7 +13,6 @@ class LeadDivisionElectionRoutine(override val meetingName: String) : MeetingRou
     }
 
     override fun executeInMeeting(name: String, place: String): GameAction {
-        val party = gState.parties[meeting.involvedParty]!!
         //If not speaker, wait if the mutuality to the speaker is high. Otherwise, if possible, interrupt the speaker.
         if (meeting.currentSpeaker != name) {
             return interceptCondition(name, place)
@@ -21,9 +20,9 @@ class LeadDivisionElectionRoutine(override val meetingName: String) : MeetingRou
         {
             //finish nomination if there are three candidates or more
             //or the nomination time is over.
-            if (meeting.agendas.count { it.type == AgendaType.NOMINATE } >= 3 || gState.time - meeting.time >= ReadOnly.constInt(
+            if (meeting.agendas.any { it.type == AgendaType.NOMINATE } && (meeting.agendas.count { it.type == AgendaType.NOMINATE } >= 3 || gState.time - meeting.startTime >= ReadOnly.constInt(
                     "maxNominationDuration"
-                )) {
+                ))) {
                 FinishNomination(name, place).let {
                     it.injectParent(gState)
                     if (it.isValid()) return it
@@ -42,11 +41,8 @@ class LeadDivisionElectionRoutine(override val meetingName: String) : MeetingRou
 
 
             //1. Nominate the person with the highest mutuality, if not nominated yet.
-            //Note that nomination is only valid at the beginning of the conference.
-            val nominee = gState.characters.keys.filter {
-                it != name && it in party.members && it in meeting.scheduledCharacters
-            }.maxByOrNull { gState.getMutuality(name, it) }
-            if (nominee != null && meeting.agendas.none { it.type == AgendaType.NOMINATE && it.subjectParams["character"] == nominee } && meeting.time == gState.time) {
+            val nominee = electionNominee(name)
+            if (nominee != null && meeting.nominationFinishedTime == null) {
                 NewAgenda(name, place, gState).also {
                     it.agenda =
                         MeetingAgenda(

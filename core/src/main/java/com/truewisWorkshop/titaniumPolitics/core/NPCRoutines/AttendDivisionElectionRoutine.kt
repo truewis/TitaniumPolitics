@@ -18,43 +18,20 @@ class AttendDivisionElectionRoutine(override val meetingName: String) : MeetingR
         place: String,
         subroutines: List<Routine>
     ): IMeetingRoutine? {
-        val party = gState.parties[meeting.involvedParty]!!
-        //If not speaker, wait if the mutuality to the speaker is high. Otherwise, if possible, interrupt the speaker.
-        if (meeting.currentSpeaker != name) {
-        } else {
-            //1. Support the nominee with the highest mutuality.
-            val nominee = gState.characters.keys.filter { it != name && party.members.contains(it) }
-                .maxByOrNull { gState.getMutuality(name, it) }!!
-            if (meeting.agendas.none { it.type == AgendaType.NOMINATE && it.subjectParams["character"] == nominee } && meeting.time == gState.time) {
-            }
-            //otherwise, support the nominee.
-            else {
-                //If we haven't tried this branch in the current routine
-                if (try_support_nomination == 0) {
-                    //If the agenda is already proposed, and we have a supporting information, support it.
-                    try_support_nomination += 1
-                    return AddInfoToAgendaRoutine(
-                        true
-                    )
-                }
-                //After you support the nominee, attack the other nominees.
-                val otherNominees =
-                    gState.characters.keys.filter { it != name && it != nominee && meeting.agendas.any { it.type == AgendaType.NOMINATE && it.subjectParams["character"] == nominee } }
-                if (otherNominees.isNotEmpty()) {
-                    return AddInfoToAgendaRoutine(
-                        false
-                    )//Add a routine, priority higher than work.
-
-                }
-            }
-        }
-
-
-        return null
+        if (meeting.currentSpeaker != name || try_support_nomination != 0) return null
+        if (meeting.nominationFinishedTime == null && electionNominee(name) != null) return null
+        val current = meeting.currentAgenda?.takeIf { it.type == AgendaType.NOMINATE }
+            ?.subjectParams?.get("character") ?: return null
+        val preferred = meeting.agendas.asSequence()
+            .filter { it.type == AgendaType.NOMINATE }
+            .mapNotNull { it.subjectParams["character"] }
+            .filter { it != name }
+            .maxByOrNull { gState.getMutuality(name, it) } ?: return null
+        try_support_nomination += 1
+        return AddInfoToAgendaRoutine(support = current == preferred)
     }
 
     override fun executeInMeeting(name: String, place: String): GameAction {
-        val party = gState.parties[meeting.involvedParty]!!
         //If not speaker, wait if the mutuality to the speaker is high. Otherwise, if possible, interrupt the speaker.
         if (meeting.currentSpeaker != name) {
             return interceptCondition(name, place)
@@ -67,10 +44,8 @@ class AttendDivisionElectionRoutine(override val meetingName: String) : MeetingR
             executeRequestInMeeting(name, place)?.let { return it }
 
             //1.Nominate the person with the highest mutuality, if not nominated yet.
-            //Note that nomination is only valid at the beginning of the conference.
-            val nominee = gState.characters.keys.filter { it != name && party.members.contains(it) }
-                .maxByOrNull { gState.getMutuality(name, it) }!!
-            if (meeting.agendas.none { it.type == AgendaType.NOMINATE && it.subjectParams["character"] == nominee } && meeting.time == gState.time) {
+            val nominee = electionNominee(name)
+            if (meeting.nominationFinishedTime == null && nominee != null) {
                 NewAgenda(name, place, gState).also {
                     it.agenda =
                         MeetingAgenda(

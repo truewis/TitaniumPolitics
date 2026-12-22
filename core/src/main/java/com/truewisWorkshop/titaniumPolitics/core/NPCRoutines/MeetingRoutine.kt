@@ -117,6 +117,15 @@ sealed class MeetingRoutine : Routine() {
 
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     //Shared Functions
+    fun electionNominee(name: String): String? {
+        val party = gState.parties[meeting.involvedParty]!!
+        val nominated = meeting.agendas.filter { it.type == AgendaType.NOMINATE }
+            .mapNotNull { it.subjectParams["character"] }.toSet()
+        return meeting.scheduledCharacters.asSequence()
+            .filter { it != name && it in party.members && it !in nominated }
+            .maxByOrNull { gState.getMutuality(name, it) }
+    }
+
     fun sharedMeetingEndCondition() = meeting.startTime + 2 * IDTH <= gState.time || meeting.currentAttention < 10
 
     var try_support_proofOfWork = 0

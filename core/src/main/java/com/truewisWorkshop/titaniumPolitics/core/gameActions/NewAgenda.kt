@@ -62,7 +62,10 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
     override fun isValid(): Boolean {
         //People will be more interested in agendas related to their interest. However, this is handled in NPC class.
         val mt = parent.characters[sbjCharacter]!!.currentMeeting!!
-        if (!reason(mt.currentAgenda == null, "newAgenda-CurrentAgendaExists"))
+        val additionalNomination = mt.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION &&
+            agenda.type == NOMINATE && mt.nominationFinishedTime == null &&
+            mt.currentAgenda?.type == NOMINATE
+        if (!reason(mt.currentAgenda == null || additionalNomination, "newAgenda-CurrentAgendaExists"))
             return false
         if (!reason(mt.agendas.size < 4, "newAgenda-AgendaLimit"))
             return false //Idea Draft: A meeting can have at most 4 agendas.
@@ -167,9 +170,12 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
 
             AgendaType.NOMINATE -> {
                 if (mt.type != Meeting.MeetingType.DIVISION_LEADER_ELECTION) return false
+                if (!reason(mt.nominationFinishedTime == null, "newAgenda-NominationsClosed")) return false
                 val nominee = agenda.subjectParams["character"] ?: return false
                 val party = mt.involvedParty?.let { parent.parties[it] } ?: return false
-                return nominee in party.members && nominee in mt.scheduledCharacters
+                return nominee in party.members && nominee in mt.scheduledCharacters &&
+                    reason(mt.agendas.none { it.type == NOMINATE && it.subjectParams["character"] == nominee },
+                        "newAgenda-DuplicateNominee")
             }
             //You can choose the person to request, and one of the actions that the person can do. The command is issued immediately, and other people can opt in.
             //The below actions are executed by the leader. Party members can request the leader to do these actions.

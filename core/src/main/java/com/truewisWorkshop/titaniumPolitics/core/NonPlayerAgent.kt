@@ -60,13 +60,16 @@ class NonPlayerAgent : Agent() {
         ) return
 
         val meetingName = parent.meetingName(meeting)
+        val isController = name == "ctrler"
         if (routines.any {
-                it is AttendDivisionElectionRoutine && it.meetingName == meetingName && !it.failed && !it.success
-            }
-        ) return
+                val correctRole = if (isController) it is LeadDivisionElectionRoutine else it is AttendDivisionElectionRoutine
+                correctRole && it is MeetingRoutine && it.meetingName == meetingName && !it.failed && !it.success
+            }) return
 
         routines.clear()
-        routines.add(AttendDivisionElectionRoutine(meetingName).apply {
+        val routine = if (isController) LeadDivisionElectionRoutine(meetingName)
+            else AttendDivisionElectionRoutine(meetingName)
+        routines.add(routine.apply {
             routineStartTime = parent.time
         })
     }

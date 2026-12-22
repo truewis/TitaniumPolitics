@@ -8,6 +8,7 @@ import com.badlogic.gdx.scenes.scene2d.Actor
 import com.badlogic.gdx.scenes.scene2d.Group
 import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.InputListener
+import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.actions.Actions
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction
 import com.badlogic.gdx.scenes.scene2d.ui.Container
@@ -130,7 +131,11 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     private val currentAgendaMarkerBaseAlpha = 0.9f
     val currentAttention = Label("0", defaultSkin, "docTitle")
     val discussionTable: Stack
-    val electionUIContainer = Container<ElectionUI>()
+    val electionUIContainer = Container<ElectionUI>().apply {
+        top().left().pad(20f)
+        touchable = Touchable.disabled
+    }
+    private var electionMeetingId: String? = null
     private val registeredMeetingCallbacks = hashSetOf<String>()
     private val agendaPositions = IdentityHashMap<MeetingAgenda, Pair<Float, Float>>()
     private val agendaFeedbackActors = arrayListOf<Actor>()
@@ -243,17 +248,20 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
                 it.add().size(1920f, 600f)
             }
 
-            //If the meeting is a division leader election, set the election UI after the candidates are set.
-            if (meeting.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION)
-                meeting.onCandidatesSet += {
-                    electionUIContainer.setActor(
-                        ElectionUI(
-                            gameState,
-                            gameState.parties[meeting.involvedParty]!!,
-                            it
-                        )
-                    )
-                }
+            val candidates = if (meeting.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION &&
+                meeting.nominationFinishedTime != null
+            ) meeting.agendas.filter { it.type == com.titaniumPolitics.game.core.AgendaType.NOMINATE }
+                .mapNotNull { it.subjectParams["character"] }.toSet() else emptySet()
+            val currentElection = electionUIContainer.actor
+            if (candidates.isEmpty()) {
+                electionUIContainer.actor = null
+                electionMeetingId = null
+            } else if (electionMeetingId != meeting.ID || currentElection?.candidates != candidates) {
+                electionUIContainer.actor = ElectionUI(gameState, gameState.parties[meeting.involvedParty]!!, candidates)
+                electionMeetingId = meeting.ID
+            } else {
+                currentElection.refresh()
+            }
 
 
             placeCharacterPortrait()
@@ -703,6 +711,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
         meetingKnownInfoSnapshots[meeting.ID] = playerKnownInformationSnapshot()
 
         if (meeting.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION) {
+            meeting.onCandidatesSet += { refresh(meeting) }
             meeting.onVoteResults += {
                 Gdx.app.postRunnable {
                     val voteResultsTable = VoteResultWindowUI(meeting)

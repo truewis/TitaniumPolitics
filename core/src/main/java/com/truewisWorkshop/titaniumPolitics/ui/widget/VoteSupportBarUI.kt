@@ -7,32 +7,33 @@ import com.badlogic.gdx.utils.Align
 import com.titaniumPolitics.game.core.ReadOnly
 import ktx.scene2d.KTable
 import ktx.scene2d.Scene2DSkin.defaultSkin
-import ktx.scene2d.container
-import ktx.scene2d.label
-import ktx.scene2d.stack
+import ktx.scene2d.Scene2DSkin
 
 class VoteSupportBarUI(val candidateName: String) : Table(defaultSkin), KTable {
     val bar = MeterUI()
-    lateinit var nameLabel: Label
-    lateinit var supportLabel: Label
+    val nameLabel = Label(ReadOnly.charProp(candidateName), Scene2DSkin.defaultSkin, "docTitle")
+    val supportLabel = Label("", Scene2DSkin.defaultSkin, "docTitle")
 
     init {
-        this.add(label(ReadOnly.prop(candidateName), "docTitle") {
+        nameLabel.apply {
             setFontScale(0.2f)
             setAlignment(Align.left)
             color = Color.WHITE
-        }.also { nameLabel = it }).expand().fill()
+        }
+        add(nameLabel).expandX().fillX()
         
-        this.add(label("", "docTitle") {
+        supportLabel.apply {
             setFontScale(0.2f)
             setAlignment(Align.right)
             color = Color.WHITE
-        }.also { supportLabel = it }).expand().fill()
+        }
+        add(supportLabel).expandX().fillX()
         
         this.row()
         
-        this.add(bar).colspan(2).expand().fill().height(40f)
-        
+        add(bar).colspan(2).growX().height(40f)
+
+        bar.cells.first().grow()
         bar.color = Color.BLUE
     }
 
