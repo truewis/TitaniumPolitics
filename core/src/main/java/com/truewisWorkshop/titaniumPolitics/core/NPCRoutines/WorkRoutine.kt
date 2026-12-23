@@ -52,6 +52,8 @@ class WorkRoutine(var workplace: String) : Routine() {
     private val failedMeetingAt = mutableMapOf<String, Int>()
     @Transient
     private var interruptedForMeeting: String? = null
+    @Transient
+    private var lastProactiveDelivery = -1
 
     /**
      * Tracks the simple class names of subroutine types that have previously failed during this
@@ -421,6 +423,27 @@ class WorkRoutine(var workplace: String) : Routine() {
                 it.responsibleDivision == character.division?.name)
         }
 
+        val supplySource = gState.places[workplace]
+        if (supplySource?.workplaceParty?.treasurer == name &&
+            supplySource.responsibleDivision != null &&
+            supplySource.responsibleDivision == character.division?.name
+        ) {
+            if (place != workplace) {
+                if (gState.places[place]?.shortestPathAndTimeTo(workplace, name) != null) {
+                    candidates += Pair({ MoveRoutine(workplace) }, PRIORITY_WORK + 80)
+                }
+            } else if (gState.time - lastProactiveDelivery > 60) {
+                val stock = TreasurerSupplyPlanner.knownStock(gState, name, supplySource, lastProactiveDelivery)
+                val delivery = stock?.let { TreasurerSupplyPlanner.choose(gState, name, supplySource, it) }
+                if (delivery != null) {
+                    candidates += Pair({
+                        lastProactiveDelivery = gState.time
+                        TransferResourceRoutine(delivery.resources, workplace, delivery.destination)
+                    }, PRIORITY_WORK + 190)
+                }
+            }
+        }
+
         if (gState.time - projectStaffingTimer > 60 && subroutines.none { it is ProjectStaffingRoutine }) {
             managedPlaces.forEach { managed ->
                 if (managed.workplaceParty?.overseer != name) return@forEach
@@ -446,9 +469,11 @@ class WorkRoutine(var workplace: String) : Routine() {
                     } else place1.resourceShortOfHourly(apparatus)
                     if (res == null) return@forEach
                     val resplace = gState.places.values.filter {
-                        it.manager != null && it.shortestPathAndTimeTo(place1.name, name) != null
+                        it.name != place1.name && it.workplaceParty?.treasurer != null &&
+                            it.workplaceParty?.treasurer != name &&
+                            it.shortestPathAndTimeTo(place1.name, name) != null
                     }.maxByOrNull { it.resources[res] }
-                    if (resplace != null && place1.name != resplace.name && resplace.manager != name) {
+                    if (resplace != null) {
                         if (gState.requests.values.none {
                                 !it.completed && name in it.issuedBy && it.action.let {
                                     it is OfficialResourceTransfer && it.toWhere == place1.name
@@ -467,17 +492,18 @@ class WorkRoutine(var workplace: String) : Routine() {
                                 if (urgency > supplyUrgency) {
                                     supplyUrgency = urgency
                                     val capturedResplace = resplace
+                                    val capturedTreasurer = resplace.workplaceParty!!.treasurer!!
                                     val capturedPlace1 = place1
                                     val capturedRes = res
                                     val capturedApparatus = apparatus
                                     supplyFactory = {
                                         transferResourceTimer = gState.time
                                         AttendPrivateMeetingRoutine(
-                                            capturedResplace.manager!!,
+                                            capturedTreasurer,
                                             MeetingAgenda(
                                                 AgendaType.REQUEST, name, attachedRequest = Request(
                                                     OfficialResourceTransfer(
-                                                        capturedResplace.manager!!, capturedResplace.name,
+                                                        capturedTreasurer, capturedResplace.name,
                                                         capturedPlace1.name, Resources(
                                                             capturedRes to max(
                                                                 capturedApparatus.hourlyOperationResource[capturedRes] * ReadOnly.S_PER_HR * 10,
@@ -485,7 +511,7 @@ class WorkRoutine(var workplace: String) : Routine() {
                                                             )
                                                         ), gState
                                                     ),
-                                                    issuedTo = hashSetOf(capturedResplace.manager!!),
+                                                    issuedTo = hashSetOf(capturedTreasurer),
                                                     issuedBy = hashSetOf(name),
                                                     origin = "routine.WorkRoutine.resource_transfer"
                                                 )
@@ -855,16 +881,13 @@ class WorkRoutine(var workplace: String) : Routine() {
 
     override fun execute(name: String, place: String): GameAction {
         val character = gState.characters[name]!!
+        if (place == workplace && gState.places[place]!!.workplaceParty?.treasurer == name) {
+            return Examine(name, place, InformationType.RESOURCES, gState)
+        }
         //7.0 If I am an employee, examine stuff in the workplace.
         if (character.type == Character.Type.EMPLOYEE) {
             if (place == workplace) {
                 when (gState.places[place]!!.workplaceParty?.getRole(name)) {
-
-                    Party.Role.TREASURER -> {
-                        //Examine the resource
-                        return Examine(name, place, InformationType.RESOURCES, gState)
-                    }
-
                     Party.Role.OVERSEER -> {
                         //Examine the human resources
                         return Examine(name, place, InformationType.HUMAN_RESOURCES, gState)
@@ -901,6 +924,7 @@ class WorkRoutine(var workplace: String) : Routine() {
                 meetingsAttended.remove(subroutine.meetingName)
                 failedMeetingAt[subroutine.meetingName] = gState.time
             }
+            is TransferResourceRoutine -> {}
             else -> {
                 // For all other subroutine types, record the failure so WorkRoutine does not retry
                 // them for its lifetime.

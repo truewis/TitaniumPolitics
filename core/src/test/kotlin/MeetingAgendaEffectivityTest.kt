@@ -6,12 +6,15 @@ import com.titaniumPolitics.game.core.NPCRoutines.AddInfoToAgendaRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.AttendPrivateMeetingRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.AttendDivisionBudgetProposalRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.AttendDivisionMeetingRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.AttendCabinetMeetingRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.CollectAgendaEvidenceRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.LeadDivisionMeetingRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.MoveRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.PrepareInfoRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.ProjectStaffingRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.StartConstructionRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.TransferResourceRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.TreasurerSupplyPlanner
 import com.titaniumPolitics.game.core.NPCRoutines.WorkRoutine
 import com.titaniumPolitics.game.core.gameActions.*
 import com.titaniumPolitics.game.debugTools.Logger
@@ -29,6 +32,239 @@ import java.util.Locale
 import java.util.Properties
 
 class MeetingAgendaEffectivityTest {
+    private fun prepareTreasurerSupply(state: GameState): Triple<Place, Place, Character> {
+        val source = state.places["constructionYardNorth"]!!
+        val destination = state.places["constructionYardSouth"]!!
+        val treasurer = state.characters[source.workplaceParty!!.treasurer]!!
+        treasurer.forceMoveToPlace(source.name)
+        treasurer.health = 100.0
+        treasurer.hunger = 0.0
+        treasurer.thirst = 0.0
+        state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
+        state.time = source.workHours.first * ReadOnly.IDTH + 61
+        state.places.values.forEach { place ->
+            place.isAccidentScene = false
+            place.resources["electronics"] = 0.0
+            place.apparatuses.forEach { app ->
+                app.durability = 100.0
+                app.currentWorker = 0
+                app.plannedWorker = 0
+                app.engineeringProject = null
+            }
+        }
+        source.resources["electronics"] = 40.0
+        listOf(source, destination).forEach { place ->
+            place.apparatuses.first().apply {
+                plannedWorker = 1
+                engineeringProject = EngineeringProject(
+                    construction = true, engineer = treasurer.name,
+                    materials = Resources("electronics" to 48.0), requiredManHours = 48.0,
+                    targetDurability = 100.0
+                )
+            }
+        }
+        return Triple(source, destination, treasurer)
+    }
+
+    @Test
+    fun treasurerExaminesStockBeforeDeliveringToIdleProject() = withInitializedGameState { state ->
+        val (source, destination, treasurer) = prepareTreasurerSupply(state)
+        val routine = WorkRoutine(source.name).apply {
+            injectParent(state)
+            repairApparatusTimer = state.time
+            projectStaffingTimer = state.time
+            constructionTimer = state.time
+            try_prepare_info = 1
+        }
+        assertTrue(routine.newRoutineCondition(treasurer.name, source.name, emptyList()) !is TransferResourceRoutine)
+        val examination = routine.execute(treasurer.name, source.name) as Examine
+        assertEquals(InformationType.RESOURCES, examination.what)
+        examination.execute()
+        val transfer = routine.newRoutineCondition(treasurer.name, source.name, emptyList()) as TransferResourceRoutine
+        transfer.injectParent(state)
+        assertEquals(destination.name, transfer.dest)
+        val action = transfer.execute(treasurer.name, source.name) as OfficialResourceTransfer
+        assertTrue(action.isValid())
+        assertEquals(10.0, action.resources["electronics"], 1e-8)
+        action.execute()
+        assertEquals(30.0, source.resources["electronics"], 1e-8)
+        assertEquals(10.0, destination.resources["electronics"], 1e-8)
+        assertEquals(destination.name, treasurer.place.name)
+        assertTrue(routine.newRoutineCondition(treasurer.name, destination.name, emptyList()) is MoveRoutine)
+    }
+
+    @Test
+    fun treasurerPrefersOwnDivisionAndRetainsTenHours() = withInitializedGameState { state ->
+        val (source, destination, treasurer) = prepareTreasurerSupply(state)
+        val outside = state.places["farm"]!!
+        outside.apparatuses.first().apply {
+            plannedWorker = 1
+            engineeringProject = EngineeringProject(
+                construction = true, engineer = treasurer.name,
+                materials = Resources("electronics" to 48.0), requiredManHours = 48.0,
+                targetDurability = 100.0
+            )
+        }
+        assertTrue(source.shortestPathAndTimeTo(outside.name, treasurer.name) != null)
+        val sameDivision = TreasurerSupplyPlanner.choose(state, treasurer.name, source, source.resources)!!
+        assertEquals(destination.name, sameDivision.destination)
+        source.resources["electronics"] = 13.0
+        assertEquals(3.0, TreasurerSupplyPlanner.delivery(state, treasurer.name, source, destination, source.resources)!!
+            .resources["electronics"], 1e-8)
+        source.resources["electronics"] = 10.0
+        assertNull(TreasurerSupplyPlanner.choose(state, treasurer.name, source, source.resources))
+        source.resources["electronics"] = 40.0
+        destination.resources["electronics"] = 10.0
+        assertEquals(outside.name, TreasurerSupplyPlanner.choose(state, treasurer.name, source, source.resources)!!.destination)
+        assertNull(TreasurerSupplyPlanner.delivery(state, destination.manager!!, source, destination, source.resources))
+    }
+
+    @Test
+    fun treasurerRechecksDeliveryAndRejectsUnreachableDestinations() = withInitializedGameState { state ->
+        val (source, destination, treasurer) = prepareTreasurerSupply(state)
+        val transfer = TransferResourceRoutine(Resources("electronics" to 10.0), source.name, destination.name)
+            .apply { injectParent(state) }
+        source.resources["electronics"] = 12.0
+        val action = transfer.execute(treasurer.name, source.name) as OfficialResourceTransfer
+        assertEquals(2.0, action.resources["electronics"], 1e-8)
+        state.places.values.forEach {
+            it.connectedPlaces.remove(destination.name)
+            it.clearShortestPathCache()
+        }
+        assertNull(TreasurerSupplyPlanner.delivery(state, treasurer.name, source, destination, source.resources))
+    }
+
+    @Test
+    fun treasurerUsesFreshKnownStockAndCapsNearlyFinishedProjects() = withInitializedGameState { state ->
+        val (source, destination, treasurer) = prepareTreasurerSupply(state)
+        val info = Information(
+            author = treasurer.name, creationTime = state.time - 61, tgtTime = state.time - 61,
+            type = InformationType.RESOURCES, tgtPlace = source.name,
+            resources = Resources("electronics" to 15.0)
+        )
+        state.addInformation(info)
+        assertNull(TreasurerSupplyPlanner.knownStock(state, treasurer.name, source, -1))
+        info.tgtTime = state.time
+        assertNull(TreasurerSupplyPlanner.knownStock(state, treasurer.name, source, -1))
+        info.knownTo.add(treasurer.name)
+        assertEquals(15.0, TreasurerSupplyPlanner.knownStock(state, treasurer.name, source, -1)!!["electronics"], 1e-8)
+        assertNull(TreasurerSupplyPlanner.knownStock(state, treasurer.name, source, state.time))
+        destination.apparatuses.first().engineeringProject!!.completedManHours = 46.0
+        val delivery = TreasurerSupplyPlanner.delivery(state, treasurer.name, source, destination, info.resources)!!
+        assertEquals(2.0, delivery.resources["electronics"], 1e-8)
+        destination.apparatuses.first().engineeringProject!!.completedManHours = 0.0
+        assertEquals(5.0, TreasurerSupplyPlanner.delivery(state, treasurer.name, source, destination, info.resources)!!
+            .resources["electronics"], 1e-8)
+    }
+
+    @Test
+    fun supplyRequestTargetsSourceTreasurerWithinSameDivision() = withInitializedGameState { state ->
+        val destination = state.places["constructionYardSouth"]!!
+        val source = state.places["constructionYardNorth"]!!
+        val leader = state.characters[destination.manager]!!
+        val treasurer = source.workplaceParty!!.treasurer!!
+        assertEquals(destination.responsibleDivision, source.responsibleDivision)
+        source.workplaceParty!!.addMember(leader.name, Party.Role.NONE)
+        source.workplaceParty!!.changeLeader(leader.name)
+        assertEquals(leader.name, source.manager)
+        assertTrue(treasurer != leader.name)
+        assertTrue(source.shortestPathAndTimeTo(destination.name, leader.name) != null)
+        leader.forceMoveToPlace(destination.name)
+        leader.health = 100.0
+        leader.hunger = 0.0
+        leader.thirst = 0.0
+        state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
+        state.time = destination.workHours.first * ReadOnly.IDTH + 61
+        state.places.values.forEach { place ->
+            place.isAccidentScene = false
+            place.resources["electronics"] = 0.0
+            place.apparatuses.forEach { app ->
+                app.durability = 100.0
+                app.currentWorker = 0
+                app.engineeringProject = null
+            }
+        }
+        source.resources["electronics"] = 1000.0
+        destination.apparatuses.first().apply {
+            engineeringProject = EngineeringProject(
+                construction = true, engineer = leader.name, materials = Resources("electronics" to 48.0),
+                requiredManHours = 48.0, targetDurability = 100.0
+            )
+        }
+        val routine = WorkRoutine(destination.name).apply {
+            injectParent(state)
+            repairApparatusTimer = state.time
+            constructionTimer = state.time
+            projectStaffingTimer = state.time
+            try_prepare_info = 1
+        }
+        val meeting = routine.newRoutineCondition(leader.name, destination.name, emptyList()) as AttendPrivateMeetingRoutine
+        val request = meeting.agenda!!.attachedRequest!!
+        val action = request.action as OfficialResourceTransfer
+        assertEquals(treasurer, meeting.toWho)
+        assertEquals(setOf(treasurer), request.issuedTo)
+        assertEquals(treasurer, action.sbjCharacter)
+        assertEquals(source.name, action.tgtPlace)
+        assertEquals(destination.name, action.toWhere)
+        assertTrue(action.isValid())
+        val amount = action.resources["electronics"]
+        action.execute()
+        assertEquals(1000.0 - amount, source.resources["electronics"], 1e-8)
+        assertEquals(amount, destination.resources["electronics"], 1e-8)
+    }
+
+    @Test
+    fun cabinetSupplyRequestAddressesPresentSourceTreasurer() = withInitializedGameState { state ->
+        val destination = state.places["constructionYardSouth"]!!
+        val source = state.places["farm"]!!
+        val speaker = state.characters[destination.manager]!!
+        val treasurer = source.workplaceParty!!.treasurer!!
+        assertTrue(source.responsibleDivision != destination.responsibleDivision)
+        assertTrue(source.shortestPathAndTimeTo(destination.name, speaker.name) != null)
+        speaker.forceMoveToPlace(destination.name)
+        state.places.values.forEach { place ->
+            place.resources["electronics"] = 0.0
+            place.apparatuses.forEach { app ->
+                app.currentWorker = 0
+                app.durability = 100.0
+                app.engineeringProject = null
+            }
+        }
+        source.resources["electronics"] = 10000.0
+        destination.resources["ration"] = 10000.0
+        destination.resources["water"] = 10000.0
+        destination.apparatuses.first().apply {
+            engineeringProject = EngineeringProject(
+                construction = true, engineer = speaker.name, materials = Resources("electronics" to 48.0),
+                requiredManHours = 48.0, targetDurability = 100.0
+            )
+            currentWorker = 1
+        }
+        val meeting = Meeting(
+            state.time, Meeting.MeetingType.CABINET_DAILY_CONFERENCE,
+            hashSetOf(speaker.name, treasurer), destination.name
+        ).apply {
+            involvedParty = "cabinet"
+            currentCharacters.addAll(scheduledCharacters)
+            currentSpeaker = speaker.name
+            currentAttention = 100
+        }
+        state.addOngoingMeeting(meeting)
+        val routine = AttendCabinetMeetingRoutine(meeting.ID).apply { injectParent(state) }
+        meeting.currentCharacters.remove(treasurer)
+        assertTrue(routine.executeInMeeting(speaker.name, destination.name) !is NewAgenda)
+        meeting.currentCharacters.add(treasurer)
+        val action = routine.executeInMeeting(speaker.name, destination.name) as NewAgenda
+        val request = action.agenda.attachedRequest!!
+        val transfer = request.action as OfficialResourceTransfer
+        assertEquals(setOf(treasurer), request.issuedTo)
+        assertEquals(treasurer, transfer.sbjCharacter)
+        assertEquals(source.name, transfer.tgtPlace)
+        assertEquals(destination.name, transfer.toWhere)
+        assertTrue(action.isValid())
+        assertTrue(transfer.apply { injectParent(state) }.isValid())
+    }
+
     @Test
     fun allPredefinedCharactersHaveLocalizedWorkplaceWaitLines() = withInitializedGameState {
         val characters = Json.parseToJsonElement(File("../assets/json/init.json").readText())

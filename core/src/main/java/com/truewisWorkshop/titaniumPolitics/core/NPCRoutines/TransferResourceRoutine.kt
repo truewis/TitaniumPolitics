@@ -22,12 +22,25 @@ class TransferResourceRoutine(
     }
 
     override fun execute(name: String, place: String): GameAction {
-        if (place == source)
+        if (place == source) {
+            val sourcePlace = gState.places[source]
+            val destination = gState.places[dest]
+            val delivery = if (sourcePlace != null && destination != null)
+                TreasurerSupplyPlanner.delivery(gState, name, sourcePlace, destination, sourcePlace.resources) else null
+            val actual = Resources()
+            delivery?.resources?.forEach { (key, available) ->
+                val amount = minOf(available, resources[key])
+                if (amount > 1e-6) actual[key] = amount
+            }
+            if (actual.isEmpty()) {
+                failed()
+                return Wait(name, place)
+            }
             OfficialResourceTransfer(
                 name,
                 place,
                 dest,
-                resources,
+                actual,
                 gState
             ).also {
                 if (it.isValid()) {
@@ -35,6 +48,7 @@ class TransferResourceRoutine(
                     return it
                 }
             }
+        }
         failed()
         return Wait(name, place)
     }

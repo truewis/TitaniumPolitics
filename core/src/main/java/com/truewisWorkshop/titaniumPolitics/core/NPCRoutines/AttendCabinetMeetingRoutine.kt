@@ -59,7 +59,9 @@ class AttendCabinetMeetingRoutine(override val meetingName: String) : MeetingRou
                         {
                             val findResourceOutsideDivision =
                                 gState.places.values.filter {
-                                    it.responsibleDivision != null && gState.parties[it.responsibleDivision]!!.leader in meeting.currentCharacters && it.shortestPathAndTimeTo(
+                                    it.responsibleDivision != null &&
+                                        it.workplaceParty?.treasurer in meeting.currentCharacters &&
+                                        it.workplaceParty?.treasurer != name && it.shortestPathAndTimeTo(
                                         place1.name, name
                                     ) != null //Check connectivity so that the resource can be delivered.
                                 }
@@ -67,19 +69,18 @@ class AttendCabinetMeetingRoutine(override val meetingName: String) : MeetingRou
                             //Check if there is already a request for the resource.
                             if (findResourceOutsideDivision.isEmpty()) return@forEach //If there is no place with the resource, skip.
                             val tgtPlace = findResourceOutsideDivision.first()
-                            val tgtParty = gState.parties[tgtPlace.responsibleDivision]!!
-                            tgtParty.leader?.let { leader ->
+                            tgtPlace.workplaceParty?.treasurer?.let { treasurer ->
                                 if (meeting.agendas.none { it.type == AgendaType.REQUEST && it.author == name && it.attachedRequest?.action is OfficialResourceTransfer }) {
                                     //Fill in the agenda based on variables in the routine, resource and character.
                                     val agenda = MeetingAgenda(AgendaType.REQUEST, name).apply {
                                         attachedRequest = Request(
                                             OfficialResourceTransfer(
-                                                leader,
+                                                treasurer,
                                                 tgtPlace.name,
                                                 place1.name,
                                                 Resources(res to apparatus.currentConsumption[res]!! * place1.workHoursLength * 3)
                                             ),
-                                            issuedTo = hashSetOf(leader),
+                                            issuedTo = hashSetOf(treasurer),
                                             issuedBy = hashSetOf(name),
                                             executeTime = gState.time,
                                             origin = "routine.AttendCabinetMeetingRoutine.resource_transfer"

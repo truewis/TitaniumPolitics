@@ -68,7 +68,19 @@ Repair replaces the original apparatus during work. Existing storage remains usa
 
 Workplace leaders pursue maintenance and seek staffing for unfinished projects, while only ambitious leaders or those with Pathos greater than 13 initiate construction. Staffing and resource requests remain ordinary meeting decisions: automatically assigning workers would hide the production trade-off and bypass disagreement. Repair and its staffing take precedence over construction and supply requests so routine resource shortages do not indefinitely crowd out maintenance.
 
+Supply requests address the source workplace's treasurer, who is authorized to perform official transfers, rather than its manager, who would first need to delegate the work. Requests still use ordinary meeting and consent rules, and a cabinet meeting can address a treasurer only when that treasurer is present.
+
+Treasurers can also independently deliver supplies after learning their own workplace's stock. They favor reachable workplaces in their own division, then others, and replenish forecast needs up to ten operating hours while retaining ten hours for their own workplace. Forecasts use planned staffing, including stalled equipment and unfinished projects, rather than current production: otherwise shortages can disappear from the forecast precisely when production stops. Deliveries are limited and rechecked against current stock and need; without a source reserve or a cooldown, treasurers could drain their own workplace or repeatedly shuttle tiny quantities. Meetings, explicit requests and urgent maintenance remain higher priority.
+
 NPC construction duplicates a type already present at the workplace, with at most two of each type and one active project at a time. This conservative policy gives ambitious leaders a way to expand without repeatedly proposing unrestricted equipment that the workplace may not need; it is not a substitute for assessing actual demand. New manways and elevators are excluded because they require an explicit destination to establish a functioning connection. Existing ones can still be repaired.
+
+### Separate the treasurer's journey from the transport network
+
+An official transfer moves the resources and treasurer to the destination immediately, then freezes the treasurer for the longer of character travel time and logistics overhead. This follows the immediate-effect action model without making deliveries instantaneous in terms of the treasurer's availability. The trade-off is that neither the treasurer nor the cargo is simulated at intermediate locations or in transit.
+
+Proactive deliveries require an access-aware path for the treasurer, including authorization and usable passageways. The resource transport route is calculated separately for each resource using network throughput; it can pass through places the treasurer cannot enter, and may differ from the treasurer's route. This lets infrastructure influence delivery duration without requiring the person to accompany each shipment along its exact route, but it does not represent a single escorted journey. Where no resource route is found, the action falls back to source logistics capacity, so a working transport network is not required for a transfer.
+
+The reachability check belongs to the proactive planner, not `OfficialResourceTransfer.isValid()`. Other callers can therefore issue a transfer even when the treasurer has no accessible route to the destination; in that case the action still moves the treasurer there and uses zero as the travel-time fallback. This is a current limitation, not a guarantee of physically valid movement. Enforcing reachability in the action itself would change all official transfers, including requests and player actions, rather than only proactive behavior.
 
 ### Allow competing commitments as arguments, not objective vetoes
 
