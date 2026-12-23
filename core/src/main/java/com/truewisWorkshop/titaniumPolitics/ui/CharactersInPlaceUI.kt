@@ -7,6 +7,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.titaniumPolitics.game.core.GameEngine
 import com.titaniumPolitics.game.core.GameState
+import com.titaniumPolitics.game.core.NonPlayerAgent
+import com.titaniumPolitics.game.core.NPCRoutines.LeadDivisionMeetingRoutine
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.gameActions.AddInfo
 import com.titaniumPolitics.game.core.gameActions.Wait
@@ -86,10 +88,14 @@ class CharactersInPlaceUI(var gameState: GameState) : Table(defaultSkin) {
         }
         GameEngine.onBeforeNonPlayerCharacterAction += { action ->
 
+            val waitingForReports = action is Wait &&
+                (gameState.nonPlayerAgents[action.sbjCharacter] as? NonPlayerAgent)?.routines?.any {
+                    it is LeadDivisionMeetingRoutine && it.announcesWaitingAt(gameState.time)
+                } == true
             //Do not play the animation if progress background is visible.
             if (isVisible && !ProgressBackgroundUI.instance.isVisible && portraits.map { it.tgtCharacter }.contains(
                     action.sbjCharacter
-                ) && action !is Wait
+                ) && (action !is Wait || waitingForReports)
             ) {
                 Logger.write(
                     "CharactersInPlaceUI: Non-player character action detected: ${action.sbjCharacter} performed ${action::class.simpleName}",
@@ -97,7 +103,9 @@ class CharactersInPlaceUI(var gameState: GameState) : Table(defaultSkin) {
                 )
                 portraits.forEach { portrait ->
                     if (portrait.tgtCharacter == action.sbjCharacter) {
-                        val speech = if (
+                        val speech = if (waitingForReports) {
+                            ReadOnly.scriptForCharacter(action.sbjCharacter, "WaitForWorkplaceReports")
+                        } else if (
                             action is AddInfo &&
                             action.effectivityReason.contains("AdHominem") &&
                             (action.effectivityReason.endsWith("-positive") ||

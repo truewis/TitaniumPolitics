@@ -15,14 +15,17 @@ import com.titaniumPolitics.game.core.Resources
 import com.titaniumPolitics.game.core.ReadOnly.constInt
 import com.titaniumPolitics.game.core.gameActions.AnnounceInfo
 import com.titaniumPolitics.game.core.gameActions.Examine
+import com.titaniumPolitics.game.core.gameActions.ConstructionProject
 import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.core.gameActions.OfficialResourceTransfer
 import com.titaniumPolitics.game.core.gameActions.PrepareInfo
 import com.titaniumPolitics.game.core.gameActions.Repair
+import com.titaniumPolitics.game.core.gameActions.SetWorkers
 import com.titaniumPolitics.game.core.gameActions.UnofficialResourceTransfer
 import com.titaniumPolitics.game.core.gameActions.Wait
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlin.math.max
 
 @Serializable
@@ -39,10 +42,16 @@ class WorkRoutine(var workplace: String) : Routine() {
      */
     var transferResourceTimer = 0
     var repairApparatusTimer = 0
+    var projectStaffingTimer = 0
+    var constructionTimer = 0
     var announceInfoTimer = 0
     var try_prepare_info = 0
     val meetingsAttended = hashSetOf<String>()
     val failedRequests = hashSetOf<String>()
+    @Transient
+    private val failedMeetingAt = mutableMapOf<String, Int>()
+    @Transient
+    private var interruptedForMeeting: String? = null
 
     /**
      * Tracks the simple class names of subroutine types that have previously failed during this
@@ -55,10 +64,46 @@ class WorkRoutine(var workplace: String) : Routine() {
     }
 
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
+        failedMeetingAt.entries.removeIf { it.value != gState.time }
         //If work hours are over, rest. Also, if the character is too hungry, thirsty, or sick, rest. (Which is checked earlier.)
         if (!isWorkCondition(name, place, workplace, gState))
             return success()
         val character = gState.characters[name]!!
+        if (subroutines.isNotEmpty()) {
+            val active = subroutines.single()
+            if (active.success || active.failed) return null
+            val isOverseer = gState.places[workplace]?.workplaceParty?.overseer == name
+            val workplaceParty = gState.places[workplace]?.workplaceParty?.name
+            val currentMeeting = character.currentMeeting
+            val alreadyAttending = active is MeetingRoutine &&
+                currentMeeting != null && active.meetingName == currentMeeting.ID
+            val emergency = active is RescueRoutine || active is InvestigateAndClearAccidentRoutine
+            if (isOverseer && !alreadyAttending && !emergency &&
+                (currentMeeting == null || currentMeeting.involvedParty == workplaceParty)
+            ) {
+                val workplaceMeetingDue = (gState.scheduledMeetings.values + gState.ongoingMeetings.values).any {
+                    if (it.type != Meeting.MeetingType.DIVISION_DAILY_CONFERENCE ||
+                        it.involvedParty != workplaceParty ||
+                        name !in it.scheduledCharacters ||
+                        (it.ID in meetingsAttended && currentMeeting != it) ||
+                        (active is MeetingRoutine && active.meetingName == it.ID) ||
+                        failedMeetingAt[it.ID] == gState.time
+                    ) return@any false
+                    val eta = gState.places[place]!!.shortestPathAndTimeTo(it.place, name)?.second
+                        ?: return@any false
+                    it.ID in gState.ongoingMeetings ||
+                        it.isValidTimeToStart(gState.time + eta) ||
+                        it.isValidTimeToStart(gState.time + eta + 30)
+                }
+                if (workplaceMeetingDue) {
+                    if (active is MeetingRoutine && !active.hasAttended)
+                        meetingsAttended.remove(active.meetingName)
+                    interruptedForMeeting = active.ID
+                    active.failed()
+                }
+            }
+            return null
+        }
 
         // Mandatory: already forced into a meeting - handle immediately outside the priority queue.
         if (character.currentMeeting != null) {
@@ -69,7 +114,6 @@ class WorkRoutine(var workplace: String) : Routine() {
                     priority = PRIORITY_MEETING
                 }
         }
-
         // Build a priority queue of candidate subroutines.
         // Each entry is a lazy factory paired with an urgency score; only the winning factory is invoked.
         val candidates = mutableListOf<Pair<() -> Routine, Int>>()
@@ -162,25 +206,40 @@ class WorkRoutine(var workplace: String) : Routine() {
         //3. If missed a conference - urgency is high because the meeting is already happening
         if (subroutines.none { it is MeetingRoutine }) {
             val missingMeeting = gState.ongoingMeetings.values
-                .firstOrNull { it.scheduledCharacters.contains(name) && !it.currentCharacters.contains(name) }
+                .sortedByDescending {
+                    it.involvedParty == gState.places[workplace]?.workplaceParty?.name &&
+                        gState.places[workplace]?.workplaceParty?.overseer == name
+                }
+                .firstOrNull {
+                    it.scheduledCharacters.contains(name) && !it.currentCharacters.contains(name) &&
+                        failedMeetingAt[it.ID] != gState.time &&
+                        gState.places[place]!!.shortestPathAndTimeTo(it.place, name) != null
+                }
             if (missingMeeting != null && gState.meetingName(missingMeeting) !in meetingsAttended) {
                 candidates += Pair(
                     { pickMeetingRoutine(name, missingMeeting).apply { priority = PRIORITY_MEETING } },
-                    PRIORITY_MEETING + 500
+                    PRIORITY_MEETING + if (missingMeeting.involvedParty == gState.places[workplace]?.workplaceParty?.name &&
+                        gState.places[workplace]?.workplaceParty?.overseer == name) 20000 else 500
                 )
             }
         }
 
         //4. If a conference is scheduled - urgency rises as start time approaches
         if (subroutines.none { it is MeetingRoutine }) {
-            gState.scheduledMeetings.values.firstOrNull {
+            gState.scheduledMeetings.values.sortedByDescending {
+                it.involvedParty == gState.places[workplace]?.workplaceParty?.name &&
+                    gState.places[workplace]?.workplaceParty?.overseer == name
+            }.firstOrNull {
                 if (!it.scheduledCharacters.contains(name)) return@firstOrNull false
-                val eta = gState.places[it.place]!!.shortestPathAndTimeTo(place, name)?.second
+                if (failedMeetingAt[it.ID] == gState.time) return@firstOrNull false
+                val eta = gState.places[place]!!.shortestPathAndTimeTo(it.place, name)?.second
                     ?: return@firstOrNull false
                 return@firstOrNull it.isValidTimeToStart(gState.time + eta) || it.isValidTimeToStart(gState.time + eta + 30)
             }?.also { conf ->
                 val timeUntil = maxOf(0, conf.time - gState.time)
-                val meetingUrgency = PRIORITY_MEETING + maxOf(0, ReadOnly.IDTH - timeUntil)
+                val meetingUrgency = PRIORITY_MEETING + maxOf(0, ReadOnly.IDTH - timeUntil) +
+                    if (conf.involvedParty == gState.places[workplace]?.workplaceParty?.name &&
+                        gState.places[workplace]?.workplaceParty?.overseer == name) 20000 else 0
                 candidates += Pair(
                     { pickMeetingRoutine(name, conf).apply { priority = PRIORITY_MEETING } },
                     meetingUrgency
@@ -193,7 +252,7 @@ class WorkRoutine(var workplace: String) : Routine() {
             if (!it.isPendingFor(name)) return@firstOrNull false
             if (it.name in failedRequests) return@firstOrNull false
             val eta =
-                gState.places[it.action.tgtPlace]!!.shortestPathAndTimeTo(place, name)?.second
+                gState.places[place]!!.shortestPathAndTimeTo(it.action.tgtPlace, name)?.second
                     ?: return@firstOrNull false
             return@firstOrNull it.matchesExecutionTime(
                 gState.time + eta,
@@ -357,15 +416,37 @@ class WorkRoutine(var workplace: String) : Routine() {
             }
         }
 
-        //7. Supply resource - only if I am director
-        if (character.type == Character.Type.DIRECTOR && gState.time - transferResourceTimer > 60) {
+        val managedPlaces = gState.places.values.filter {
+            it.manager == name || (character.type == Character.Type.DIRECTOR &&
+                it.responsibleDivision == character.division?.name)
+        }
+
+        if (gState.time - projectStaffingTimer > 60 && subroutines.none { it is ProjectStaffingRoutine }) {
+            managedPlaces.forEach { managed ->
+                if (managed.workplaceParty?.overseer != name) return@forEach
+                val staffing = projectStaffingAction(gState, name, managed) ?: return@forEach
+                if (gState.places[place]!!.shortestPathAndTimeTo(managed.name, name) == null) return@forEach
+                candidates += Pair({
+                    projectStaffingTimer = gState.time
+                    ProjectStaffingRoutine(managed.name, staffing.apparatusID, staffing.workers)
+                }, PRIORITY_WORK + 450)
+            }
+        }
+
+        //7. Supply resources for managed workplaces.
+        if (managedPlaces.isNotEmpty() && gState.time - transferResourceTimer > 60) {
             var supplyFactory: (() -> Routine)? = null
             var supplyUrgency = 0
-            character.division?.divisionPlaces?.forEach { place1 ->
+            managedPlaces.forEach { place1 ->
                 place1.apparatuses.forEach { apparatus ->
-                    val res = place1.resourceShortOfHourly(apparatus) ?: return@forEach
+                    val res = if (apparatus.engineeringProject != null) {
+                        apparatus.hourlyOperationResource.keys.firstOrNull {
+                            place1.resources[it] < apparatus.hourlyOperationResource[it] * ReadOnly.S_PER_HR
+                        }
+                    } else place1.resourceShortOfHourly(apparatus)
+                    if (res == null) return@forEach
                     val resplace = gState.places.values.filter {
-                        it.manager != null && it.shortestPathAndTimeTo(place, name) != null
+                        it.manager != null && it.shortestPathAndTimeTo(place1.name, name) != null
                     }.maxByOrNull { it.resources[res] }
                     if (resplace != null && place1.name != resplace.name && resplace.manager != name) {
                         if (gState.requests.values.none {
@@ -373,13 +454,14 @@ class WorkRoutine(var workplace: String) : Routine() {
                                     it is OfficialResourceTransfer && it.toWhere == place1.name
                                 }
                             }) {
-                            if (resplace.resources[res] > apparatus.hourlyOperationResource[res] * 10) {
+                            val hourlyDemand = apparatus.hourlyOperationResource[res] * ReadOnly.S_PER_HR
+                            if (resplace.resources[res] > hourlyDemand * 10) {
                                 // Urgency rises as the apparatus runs lower on resources.
                                 // Use a large sentinel when consumption is zero (effectively infinite hours left).
                                 val infiniteHoursLeftSentinel = 1000.0
                                 val hoursLeft =
-                                    if (apparatus.hourlyOperationResource[res] > 0)
-                                        place1.resources[res] / apparatus.hourlyOperationResource[res]
+                                    if (hourlyDemand > 0)
+                                        place1.resources[res] / hourlyDemand
                                     else infiniteHoursLeftSentinel
                                 val urgency = PRIORITY_WORK + 100 + maxOf(0, (100 - hoursLeft.toInt())).coerceAtMost(99)
                                 if (urgency > supplyUrgency) {
@@ -398,7 +480,7 @@ class WorkRoutine(var workplace: String) : Routine() {
                                                         capturedResplace.manager!!, capturedResplace.name,
                                                         capturedPlace1.name, Resources(
                                                             capturedRes to max(
-                                                                capturedApparatus.hourlyOperationResource[capturedRes] * 10,
+                                                                capturedApparatus.hourlyOperationResource[capturedRes] * ReadOnly.S_PER_HR * 10,
                                                                 capturedResplace.resources[capturedRes] * 0.3
                                                             )
                                                         ), gState
@@ -419,27 +501,31 @@ class WorkRoutine(var workplace: String) : Routine() {
             supplyFactory?.let { factory -> candidates += Pair(factory, supplyUrgency) }
         }
 
-        //8. Repair Apparatus - only if I am director
-        if (character.type == Character.Type.DIRECTOR && gState.time - repairApparatusTimer > 60) {
+        //8. Repair apparatus at managed workplaces.
+        if (managedPlaces.isNotEmpty() && gState.time - repairApparatusTimer > 60) {
             var repairFactory: (() -> Routine)? = null
             var repairUrgency = 0
-            character.division?.divisionPlaces?.forEach { place1 ->
+            managedPlaces.forEach { place1 ->
                 place1.apparatuses.forEach { apparatus ->
-                    if (apparatus.durability < 70f) {
+                    if (apparatus.engineeringProject == null && apparatus.durability < 70f &&
+                        Repair.checkRepairLevel(apparatus).first in apparatus.requiredResourcePerRepair.indices &&
+                        place1.workplaceParty != null && !place1.workers.isNullOrEmpty()) {
                         // Urgency rises as durability drops further below the threshold.
-                        val urgency = PRIORITY_WORK + 50 + (70 - apparatus.durability).toInt()
+                        val urgency = PRIORITY_WORK + 300 + (70 - apparatus.durability).toInt()
                         if (urgency > repairUrgency) {
-                            repairUrgency = urgency
                             val capturedApparatus = apparatus
                             val capturedPlace1 = place1
-                            repairFactory = if ("engineer" in character.trait) {
+                            val candidate: (() -> Routine)? = if ("engineer" in character.trait &&
+                                character.place.shortestPathAndTimeTo(place1.name, name) != null) {
                                 {
                                     repairApparatusTimer = gState.time
                                     RepairApparatusRoutine(capturedApparatus.ID)
                                 }
                             } else {
-                                val engineer = gState.characters.values.filter {
-                                    "engineer" in it.trait && it.name != name
+                                val engineer = gState.activeCharacters.values.filter {
+                                    "engineer" in it.trait && it.name != name && !it.isUnconscious &&
+                                        it.place.shortestPathAndTimeTo(place1.name, it.name) != null &&
+                                        gState.places[place]!!.shortestPathAndTimeTo(it.place.name, name) != null
                                 }.maxByOrNull { gState.getMutuality(name, it.name) }
                                 if (engineer != null && gState.requests.values.none {
                                         !it.completed && name in it.issuedBy && it.action.let {
@@ -466,11 +552,58 @@ class WorkRoutine(var workplace: String) : Routine() {
                                     }
                                 } else null
                             }
+                            if (candidate != null) {
+                                repairUrgency = urgency
+                                repairFactory = candidate
+                            }
                         }
                     }
                 }
             }
             repairFactory?.let { factory -> candidates += Pair(factory, repairUrgency) }
+        }
+
+        if (("ambitious" in character.trait || character.stats.pathos > 13) &&
+            gState.time - constructionTimer > 60 &&
+            subroutines.none { it is StartConstructionRoutine }
+        ) {
+            managedPlaces.forEach { managed ->
+                if (managed.manager != name) return@forEach
+                if (managed.apparatuses.any { it.engineeringProject != null }) return@forEach
+                val template = managed.apparatuses.sortedBy { it.ID }.firstOrNull { app ->
+                    ConstructionProject.isSupportedApparatus(app.name) &&
+                        managed.apparatuses.count { it.name == app.name } < 2 &&
+                        app.isTransportInfrastructure == managed.name.contains("corridor") &&
+                        app.requiredResourcePerRepair.isNotEmpty() &&
+                        (managed.availableSpace == null || managed.availableSpace!! >= app.spaceConsumption)
+                } ?: return@forEach
+                val engineer = if ("engineer" in character.trait) character else
+                    gState.activeCharacters.values.filter {
+                        it.name != name && "engineer" in it.trait && !it.isUnconscious &&
+                            it.place.shortestPathAndTimeTo(managed.name, it.name) != null &&
+                            gState.places[place]!!.shortestPathAndTimeTo(it.place.name, name) != null
+                    }.maxByOrNull { gState.getMutuality(name, it.name) } ?: return@forEach
+                val construction = ConstructionProject(engineer.name, managed.name, template.name, hashMapOf(), gState)
+                if (!construction.isValid() || gState.requests.values.any {
+                        !it.completed && name in it.issuedBy &&
+                            (it.action as? ConstructionProject)?.let { action ->
+                                action.tgtPlace == managed.name && action.apparatusName == template.name
+                            } == true
+                    }) return@forEach
+                candidates += Pair({
+                    constructionTimer = gState.time
+                    if (engineer.name == name) StartConstructionRoutine(managed.name, template.name)
+                    else AttendPrivateMeetingRoutine(
+                        engineer.name,
+                        MeetingAgenda(
+                            AgendaType.REQUEST, name, attachedRequest = Request(
+                                construction, issuedTo = hashSetOf(engineer.name), issuedBy = hashSetOf(name),
+                                origin = "routine.WorkRoutine.construction"
+                            )
+                        )
+                    )
+                }, PRIORITY_WORK + 210)
+            }
         }
 
         //9.0 Announce Information - only if I am cabinet member.
@@ -532,16 +665,42 @@ class WorkRoutine(var workplace: String) : Routine() {
         } else {
             emptyList()
         }
+        val imminentStaffing = agendaPredictions.filter {
+            it.agenda.author == name &&
+                it.agenda.attachedRequest?.origin == "routine.LeadDivisionMeetingRoutine.project_staffing" &&
+                it.meeting.time - gState.time in 0..(4 * ReadOnly.IDTH)
+        }
+        val home = gState.places["home_$name"]
+        fun canPrepareBeforeMeeting(meeting: Meeting, evidencePlace: String? = null): Boolean {
+            val homePlace = home ?: return false
+            val start = gState.places[place] ?: return false
+            val evidence = evidencePlace?.let { gState.places[it] ?: return false }
+            val first = evidence ?: homePlace
+            val toFirst = start.shortestPathAndTimeTo(first.name, name)?.second ?: return false
+            val toHome = if (evidence != null)
+                evidence.shortestPathAndTimeTo(homePlace.name, name)?.second ?: return false
+            else 0
+            val toMeeting = homePlace.shortestPathAndTimeTo(meeting.place, name)?.second ?: return false
+            val actionTime = ReadOnly.constInt("PrepareInfoDuration") +
+                if (evidence != null) ReadOnly.constInt("ExamineDuration") else 0
+            return gState.time + toFirst + toHome + actionTime + toMeeting <=
+                meeting.time + ReadOnly.constInt("MeetingStartTolerance")
+        }
+        val urgentCollectionNeed = imminentStaffing.firstNotNullOfOrNull { prediction ->
+            val need = AgendaSupportPlanner.nextInformationNeed(gState, name, listOf(prediction))
+            need?.takeIf { canPrepareBeforeMeeting(prediction.meeting, it.targetPlace) }
+        }
 
         if (shouldCollectAgendaEvidence) {
-            AgendaSupportPlanner.nextInformationNeed(gState, name, agendaPredictions)?.let { need ->
+            (urgentCollectionNeed ?: AgendaSupportPlanner.nextInformationNeed(gState, name, agendaPredictions))?.let { need ->
+                val urgency = PRIORITY_WORK + if (need == urgentCollectionNeed) 490 else 120
                 candidates += Pair(
                     {
                         CollectAgendaEvidenceRoutine(need.targetPlace, need.informationType).apply {
-                            priority = PRIORITY_WORK + 120
+                            priority = urgency
                         }
                     },
-                    PRIORITY_WORK + 120
+                    urgency
                 )
             }
         }
@@ -555,6 +714,11 @@ class WorkRoutine(var workplace: String) : Routine() {
             )
             val agendaEvidenceNeedsPreparation =
                 predictedInfoKeys.any { it !in character.preparedInfoKeys }
+            val urgentStaffingPreparation = imminentStaffing.any { prediction ->
+                canPrepareBeforeMeeting(prediction.meeting) &&
+                    AgendaSupportPlanner.recommendInformationKeys(gState, name, listOf(prediction))
+                        .any { it !in character.preparedInfoKeys }
+            }
             val lastPreparedAt = gState.informations.values
                 .asSequence()
                 .filter {
@@ -577,12 +741,13 @@ class WorkRoutine(var workplace: String) : Routine() {
             if (shouldPrepare &&
                 !failedSubroutineTypes.contains(PrepareInfoRoutine::class.java.simpleName)
             ) {
+                val urgency = PRIORITY_WORK + if (urgentStaffingPreparation) 490 else 70
                 candidates += Pair(
                     {
                         try_prepare_info += 1
-                        PrepareInfoRoutine().apply { priority = PRIORITY_WORK + 70 }
+                        PrepareInfoRoutine().apply { priority = urgency }
                     },
-                    PRIORITY_WORK + 70
+                    urgency
                 )
             }
         }
@@ -722,6 +887,10 @@ class WorkRoutine(var workplace: String) : Routine() {
     }
 
     override fun onSubroutineFail(subroutine: Routine) {
+        if (subroutine.ID == interruptedForMeeting) {
+            interruptedForMeeting = null
+            return
+        }
         when (subroutine) {
             is ExecuteRequestRoutine -> {
                 // Track the specific failed request so other requests can still be executed.
@@ -729,7 +898,8 @@ class WorkRoutine(var workplace: String) : Routine() {
                 failedRequests += requestName
             }
             is MeetingRoutine -> {
-                // Meeting failures are handled via meetingsAttended; do not block all meeting subroutines.
+                meetingsAttended.remove(subroutine.meetingName)
+                failedMeetingAt[subroutine.meetingName] = gState.time
             }
             else -> {
                 // For all other subroutine types, record the failure so WorkRoutine does not retry

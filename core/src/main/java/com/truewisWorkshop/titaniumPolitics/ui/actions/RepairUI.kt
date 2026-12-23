@@ -25,19 +25,23 @@ import ktx.scene2d.*
 
 class RepairUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) :
     ActionSheetUI("RepairTitle", gameState, actionCallback) {
-    val sbjChar = gameState.characters[subject]!!
+    override var tgtPlace: String = gameState.player.place.name
+        set(value) {
+            field = value
+            refresh()
+        }
     val agendaDetailStack: Stack
     val onUpdateSelectedApp = arrayListOf<(Information) -> Unit>()
     var selectedApp: Information? = null
         set(value) {
-            if (value == null) throw Exception("")
             field = value
-            onUpdateSelectedApp.forEach { it(value) }
-            action = Repair(sbjChar.name, sbjChar.place.name, value.tgtApparatusID!!, gameState)
-            submitButton.refresh(action)
+            if (value == null) {
+                submitButton.clearAction()
+            } else {
+                onUpdateSelectedApp.forEach { it(value) }
+                submitButton.refresh(Repair(subject, tgtPlace, value.tgtApparatusID!!, gameState))
+            }
         }
-    var action =
-        Repair(sbjChar.name, sbjChar.place.name, gameState.places[tgtPlace]!!.apparatuses.first().ID, gameState)
 
     private val agendaSelectBox = ApparatusSelectUI(gameState) {
         selectedApp = it
@@ -118,8 +122,9 @@ class RepairUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) :
     }
 
 
-    fun refresh(gameState: GameState) {
-        agendaSelectBox.refresh(gameState.player.place.name)
+    fun refresh() {
+        selectedApp = null
+        agendaSelectBox.refresh(tgtPlace)
     }
 
 

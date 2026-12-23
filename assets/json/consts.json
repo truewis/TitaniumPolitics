@@ -89,7 +89,7 @@
   "WaitDuration": 5,
   "LongWaitTime": 29,
   "PrepareInfoDuration": 30,
-  "RepairDuration": 30,
+  "RepairDuration": 120,
   "ResignDuration": 10,
   "SleepDuration": 60,
   "StartMeetingDuration": 5,
@@ -120,5 +120,7 @@
   "GasLeakBaseRate": 1e-5,
   "MethaneReactionThresholdPa": 5000.0,
   "MethaneReactionTau": 360000.0,
-  "ConstructionProjectDuration": 720
+  "ConstructionProjectDuration": 120,
+  "EngineeringProjectMinimumManHours": 48,
+  "EngineeringProjectManHoursPerPhosphorus": 48
 }

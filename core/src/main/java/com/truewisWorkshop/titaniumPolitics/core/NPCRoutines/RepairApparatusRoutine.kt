@@ -1,8 +1,6 @@
 package com.titaniumPolitics.game.core.NPCRoutines
 
-import com.titaniumPolitics.game.core.Resources
 import com.titaniumPolitics.game.core.gameActions.GameAction
-import com.titaniumPolitics.game.core.gameActions.OfficialResourceTransfer
 import com.titaniumPolitics.game.core.gameActions.Repair
 import com.titaniumPolitics.game.core.gameActions.Wait
 import kotlinx.serialization.Serializable
@@ -22,7 +20,7 @@ class RepairApparatusRoutine(
     }
 
     override fun execute(name: String, place: String): GameAction {
-        if (place == source)//TODO: Must get resources to repair first.
+        if (place == source)
             Repair(name, place, targetApparatusID, gState).also {
                 if (it.isValid()) {
                     success()

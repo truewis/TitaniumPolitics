@@ -3,6 +3,8 @@ package com.titaniumPolitics.game.core.gameActions
 import com.titaniumPolitics.game.core.Apparatus
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.Information
+import com.titaniumPolitics.game.core.EngineeringProject
+import com.titaniumPolitics.game.core.ReadOnly
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -19,28 +21,33 @@ data class Repair(override val sbjCharacter: String, override val tgtPlace: Stri
     override fun execute() {
 
 
-        parent.places[tgtPlace]!!.getApparatus(apparatusID).also {
-            val level = checkRepairLevel(it)
-            tgtPlaceObj.resources -= it.requiredResourcePerRepair[level.first]
-            it.durability = level.second
-
-        }
+        val app = tgtPlaceObj.getApparatus(apparatusID)
+        val level = checkRepairLevel(app)
+        val project = EngineeringProject.create(
+            false, sbjCharacter, app.requiredResourcePerRepair[level.first], level.second,
+            app.isStorage && app.durability > 0.0, app.durability
+        )
+        val workers = tgtPlaceObj.workers!!.first()
+        workers.reliant -= app.plannedWorker
+        parent.idlePop += app.plannedWorker
+        app.plannedWorker = 0
+        app.currentWorker = 0
+        app.durability = ReadOnly.const("DurabilityMax")
+        app.engineeringProject = project
         super.execute()
 
     }
 
     override fun isValid(): Boolean {
-        try {
-            val app =
-                tgtPlaceObj.getApparatus(apparatusID) //There may not be such an apparatus in the place. Exception handling.
-            return sbjCharObj.trait.contains("engineer")
-                    && reason(
-                tgtPlaceObj.resources.contains(app.requiredResourcePerRepair[checkRepairLevel(app).first]),
-                "repair-resources"
-            )
-        } catch (e: Exception) {
-            return false
-        }
+        val app = tgtPlaceObj.apparatuses.firstOrNull { it.ID == apparatusID }
+        if (!reason(app != null, "engineering-unknownApparatus")) return false
+        app!!
+        if (!reason("engineer" in sbjCharObj.trait, "constructionProject-notEngineer")) return false
+        if (!reason(tgtPlaceObj.workplaceParty != null && !tgtPlaceObj.workers.isNullOrEmpty(), "engineering-noWorkplace")) return false
+        if (!reason(app.engineeringProject == null, "engineering-alreadyInProgress")) return false
+        if (!reason(app.durability < ReadOnly.const("DurabilityMax"), "engineering-noRepairNeeded")) return false
+        if (!reason(checkRepairLevel(app).first in app.requiredResourcePerRepair.indices, "engineering-noRecipe")) return false
+        return reason(tgtPlaceObj.workers!!.first().reliant >= app.plannedWorker, "engineering-invalidStaffing")
     }
 
     override fun isProofOfWork(info: Information): Boolean {

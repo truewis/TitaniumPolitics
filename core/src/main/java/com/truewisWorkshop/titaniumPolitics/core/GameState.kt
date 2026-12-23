@@ -1190,7 +1190,7 @@ class GameState {
 
         // Warehouse throughput from the source: applies as a floor on every segment.
         val warehouseThroughput = places[from]?.apparatuses
-            ?.filter { it.transportType == "warehouse" && it.durability > 0 }
+            ?.filter { it.transportType == "warehouse" && it.durability > 0 && it.engineeringProject == null }
             ?.sumOf { it.actualThroughput } ?: 0.0
 
         // Dijkstra — cost = sum of (1/throughput) for each hop. Lower = faster.

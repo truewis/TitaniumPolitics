@@ -1,10 +1,24 @@
 package com.titaniumPolitics.game
 
 import com.titaniumPolitics.game.core.*
+import com.titaniumPolitics.game.core.NPCRoutines.RepairApparatusRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.AddInfoToAgendaRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.AttendPrivateMeetingRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.AttendDivisionBudgetProposalRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.AttendDivisionMeetingRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.CollectAgendaEvidenceRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.LeadDivisionMeetingRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.MoveRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.PrepareInfoRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.ProjectStaffingRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.StartConstructionRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.WorkRoutine
 import com.titaniumPolitics.game.core.gameActions.*
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -12,8 +26,702 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Comparator
 import java.util.Locale
+import java.util.Properties
 
 class MeetingAgendaEffectivityTest {
+    @Test
+    fun allPredefinedCharactersHaveLocalizedWorkplaceWaitLines() = withInitializedGameState {
+        val characters = Json.parseToJsonElement(File("../assets/json/init.json").readText())
+            .jsonObject["characters"]!!.jsonObject.keys
+        listOf(Locale.ENGLISH to "", Locale.KOREAN to "_ko").forEach { (locale, suffix) ->
+            ReadOnly.setLocale(locale)
+            characters.forEach { name ->
+                val file = File("../assets/texts/speechStyles/$name$suffix.properties")
+                assertTrue(file.isFile, "Missing $file")
+                val properties = Properties().apply { file.reader(Charsets.UTF_8).use(::load) }
+                val expected = properties.getProperty("WaitForWorkplaceReports")
+                assertTrue(!expected.isNullOrBlank(), "Missing waiting line in $file")
+                assertEquals(expected, ReadOnly.scriptForCharacter(name, "WaitForWorkplaceReports"))
+            }
+        }
+        ReadOnly.setLocale(Locale.ENGLISH)
+    }
+
+    @Test
+    fun workplaceEngineerPrioritizesRepairThenAmbitiousConstruction() = withInitializedGameState { state ->
+        val place = state.places.values.first { candidate ->
+            !candidate.name.contains("corridor") && candidate.responsibleDivision != null &&
+                candidate.manager != null && candidate.workplaceParty?.overseer != null && !candidate.workers.isNullOrEmpty() &&
+                candidate.workHoursLength > 0 && candidate.apparatuses.any {
+                    !it.isTransportInfrastructure && ConstructionProject.isSupportedApparatus(it.name) &&
+                        it.requiredResourcePerRepair.size >= 3 &&
+                        (candidate.availableSpace == null || candidate.availableSpace!! >= it.spaceConsumption)
+                }
+        }
+        val leader = state.characters[place.manager]!!
+        leader.forceMoveToPlace(place.name)
+        leader.trait.add("engineer")
+        leader.trait.add("ambitious")
+        leader.health = 100.0
+        leader.hunger = 0.0
+        leader.thirst = 0.0
+        state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
+        state.time = place.workHours.first * ReadOnly.IDTH + 61
+        val apparatus = place.apparatuses.first {
+            !it.isTransportInfrastructure && ConstructionProject.isSupportedApparatus(it.name) &&
+                it.requiredResourcePerRepair.size >= 3
+        }
+        place.apparatuses.forEach { it.durability = 100.0 }
+        apparatus.durability = 40.0
+        val routine = WorkRoutine(place.name).apply { injectParent(state) }
+
+        routine.newRoutineCondition(
+            leader.name, place.name, listOf(StartConstructionRoutine(place.name, apparatus.name))
+        )
+        assertEquals(0, routine.repairApparatusTimer)
+        assertEquals(0, routine.projectStaffingTimer)
+        assertEquals(0, routine.constructionTimer)
+        assertTrue(routine.newRoutineCondition(leader.name, place.name, emptyList()) is RepairApparatusRoutine)
+        apparatus.durability = 100.0
+        assertTrue(routine.newRoutineCondition(leader.name, place.name, emptyList()) is StartConstructionRoutine)
+        apparatus.plannedWorker = 0
+        apparatus.engineeringProject = EngineeringProject(
+            construction = true,
+            engineer = leader.name,
+            materials = Resources("structure" to 1.0),
+            requiredManHours = 48.0,
+            targetDurability = 100.0
+        )
+        val staffing = routine.newRoutineCondition(leader.name, place.name, emptyList())
+        if (place.workplaceParty!!.overseer == leader.name) {
+            assertTrue(staffing is ProjectStaffingRoutine)
+        } else {
+            assertTrue((staffing as? AttendPrivateMeetingRoutine)?.agenda?.attachedRequest?.origin !=
+                "routine.WorkRoutine.project_staffing")
+        }
+
+        val meeting = budgetMeeting(place, place.responsibleDivision!!).apply {
+            time = state.time
+            scheduledCharacters.add(leader.name)
+        }
+        state.addScheduledMeeting(meeting)
+        val attempt = routine.newRoutineCondition(leader.name, place.name, emptyList())
+        assertTrue(attempt is AttendDivisionBudgetProposalRoutine)
+        routine.onSubroutineFail(attempt!!)
+        assertTrue(routine.newRoutineCondition(leader.name, place.name, emptyList()) !is AttendDivisionBudgetProposalRoutine)
+        state.time++
+        assertTrue(routine.newRoutineCondition(leader.name, place.name, emptyList()) is AttendDivisionBudgetProposalRoutine)
+    }
+
+    @Test
+    fun workplaceLeaderWaitsForOverseerAndProposesProjectStaffing() = withInitializedGameState { state ->
+        val own = state.places.values.first { candidate ->
+            candidate.manager != null && candidate.workplaceParty?.overseer != null &&
+                candidate.workplaceParty?.overseer != candidate.manager &&
+                candidate.apparatuses.isNotEmpty() && !candidate.workers.isNullOrEmpty()
+        }
+        val leader = state.characters[own.manager]!!
+        val overseer = state.characters[own.workplaceParty!!.overseer]!!
+        val participant = state.characters.values.first {
+            it.name != leader.name && it.name != overseer.name && it.type != Character.Type.ANON
+        }
+        state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
+        leader.forceMoveToPlace(own.name)
+        participant.forceMoveToPlace(own.name)
+        val elsewhere = state.places.values.first { it.name != own.name }
+        overseer.forceMoveToPlace(elsewhere.name)
+        leader.health = 100.0
+        leader.hunger = 0.0
+        leader.thirst = 0.0
+        state.time = own.workHours.first * ReadOnly.IDTH + 61
+        state.idlePop = 100
+        state.places.values.forEach { place ->
+            place.isAccidentScene = false
+            place.apparatuses.forEach { it.durability = 100.0; it.engineeringProject = null }
+        }
+        own.apparatuses.first().apply {
+            plannedWorker = 0
+            engineeringProject = EngineeringProject(
+                construction = false,
+                engineer = leader.name,
+                materials = Resources("structure" to 1.0),
+                requiredManHours = 48.0,
+                targetDurability = 100.0
+            )
+        }
+        val meeting = Meeting(
+            state.time, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
+            hashSetOf(leader.name, overseer.name, participant.name), own.name
+        ).apply {
+            involvedParty = own.workplaceParty!!.name
+        }
+        assertTrue(overseer.name in own.workplaceParty!!.realMembers)
+        state.addScheduledMeeting(meeting)
+        val routine = LeadDivisionMeetingRoutine(meeting.ID).apply { injectParent(state) }
+        val wait = routine.joinMeetingActions(leader.name, own.name)
+        assertTrue(wait is Wait && wait.isValid())
+        assertTrue(routine.announcesWaitingAt(state.time))
+        state.time += ReadOnly.constInt("WaitDuration")
+        assertTrue(routine.joinMeetingActions(leader.name, own.name) is Wait)
+        assertTrue(!routine.announcesWaitingAt(state.time))
+        overseer.forceMoveToPlace(own.name)
+        val start = routine.joinMeetingActions(leader.name, own.name)
+        assertTrue(start is StartMeeting && start.isValid())
+        start!!.execute()
+        assertTrue(overseer.name in meeting.currentCharacters)
+        val proposal = routine.executeInMeeting(leader.name, own.name) as NewAgenda
+        val staffingAction = proposal.agenda.attachedRequest!!.action as SetWorkers
+        assertEquals(own.name, staffingAction.tgtPlace)
+        assertEquals(overseer.name, staffingAction.sbjCharacter)
+        assertTrue(proposal.isValid())
+        proposal.execute()
+        assertTrue(routine.executeInMeeting(leader.name, own.name) !is NewAgenda)
+        assertEquals(0, own.apparatuses.first().plannedWorker)
+    }
+
+    @Test
+    fun workplaceLeaderStartsAfterAtMostThirtyMinutesWhenReportIsAbsent() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val leader = state.characters[place.manager]!!
+        val report = state.characters[place.workplaceParty!!.overseer]!!
+        val attendee = state.characters.values.first {
+            it.name != leader.name && it.name != report.name && it.type != Character.Type.ANON
+        }
+        state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
+        leader.forceMoveToPlace(place.name)
+        attendee.forceMoveToPlace(place.name)
+        report.forceMoveToPlace(state.places.values.first { it.name != place.name }.name)
+        val meeting = Meeting(
+            state.time, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
+            hashSetOf(leader.name, report.name, attendee.name), place.name
+        ).apply { involvedParty = place.workplaceParty!!.name }
+        state.addScheduledMeeting(meeting)
+        val routine = LeadDivisionMeetingRoutine(meeting.ID).apply { injectParent(state) }
+        assertTrue(routine.joinMeetingActions(leader.name, place.name) is Wait)
+        state.time += ReadOnly.IDTH / 2
+        val start = routine.joinMeetingActions(leader.name, place.name)
+        assertTrue(start is StartMeeting && start.isValid())
+    }
+
+    @Test
+    fun workplaceLeaderDoesNotBypassMinimumAttendanceAfterWaiting() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val leader = state.characters[place.manager]!!
+        val report = state.characters[place.workplaceParty!!.overseer]!!
+        state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
+        leader.forceMoveToPlace(place.name)
+        report.forceMoveToPlace(state.places.values.first { it.name != place.name }.name)
+        val meeting = Meeting(
+            state.time, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
+            hashSetOf(leader.name, report.name), place.name
+        ).apply { involvedParty = place.workplaceParty!!.name }
+        state.addScheduledMeeting(meeting)
+        val routine = LeadDivisionMeetingRoutine(meeting.ID).apply { injectParent(state) }
+        assertTrue(routine.joinMeetingActions(leader.name, place.name) is Wait)
+        state.time += ReadOnly.IDTH / 2
+        assertTrue(routine.joinMeetingActions(leader.name, place.name) is Wait)
+        assertTrue(meeting.ID in state.scheduledMeetings)
+    }
+
+    @Test
+    fun workplaceLeaderPreparesEvidenceForProjectStaffingAgenda() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val leader = state.characters[place.manager]!!
+        val overseer = place.workplaceParty!!.overseer!!
+        leader.trait.add("engineer")
+        leader.forceMoveToPlace(place.name)
+        state.idlePop = 100
+        state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
+        state.informations.values.forEach { it.knownTo.remove(leader.name) }
+        place.apparatuses.forEach { it.engineeringProject = null }
+        val project = place.apparatuses.first { it.idealWorker > 0 }.apply {
+            plannedWorker = 0
+            engineeringProject = EngineeringProject(
+                construction = true, engineer = leader.name, materials = Resources("structure" to 1.0),
+                requiredManHours = 48.0, targetDurability = 100.0
+            )
+        }
+        val meeting = Meeting(
+            state.time + ReadOnly.IDTH, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
+            hashSetOf(leader.name, overseer), place.name
+        ).apply { involvedParty = place.workplaceParty!!.name }
+        state.addScheduledMeeting(meeting)
+        val predictions = AgendaSupportPlanner.predictFor(state, leader.name)
+        assertTrue(predictions.any {
+            it.support && (it.agenda.attachedRequest?.action as? SetWorkers)?.apparatusID == project.ID
+        })
+        state.addInformation(
+            Information(
+                creationTime = state.time, type = InformationType.APPARATUS,
+                tgtTime = state.time, tgtPlace = place.name, tgtApparatusID = "${project.ID}-other"
+            ).apply { knownTo.add(leader.name) }
+        )
+        assertEquals(
+            AgendaEvidenceNeed(place.name, InformationType.APPARATUS),
+            AgendaSupportPlanner.nextInformationNeed(state, leader.name, predictions)
+        )
+        val evidence = Information(
+            creationTime = state.time, type = InformationType.APPARATUS,
+            tgtTime = state.time, tgtPlace = place.name, tgtApparatusID = project.ID,
+            variables = hashMapOf("currentWorker" to 0.0, "idealWorker" to project.idealWorker.toDouble())
+        ).apply {
+            life = ReadOnly.const("InfoLifetime")
+            knownTo.add(leader.name)
+        }
+        state.addInformation(evidence)
+        assertTrue(evidence.name in AgendaSupportPlanner.recommendInformationKeys(state, leader.name, predictions))
+        assertNull(AgendaSupportPlanner.nextInformationNeed(state, leader.name, predictions))
+    }
+
+    @Test
+    fun imminentStaffingEvidenceTakesPriorityOverRoutineRepair() = withInitializedGameState { state ->
+        val place = state.places.values.first { candidate ->
+            val leaderName = candidate.manager
+            val home = leaderName?.let { state.places["home_$it"] }
+            val toHome = if (home != null) candidate.shortestPathAndTimeTo(home.name, leaderName!!)?.second else null
+            val back = if (home != null) home.shortestPathAndTimeTo(candidate.name, leaderName!!)?.second else null
+            leaderName != null && candidate.workplaceParty?.overseer != null &&
+                candidate.workplaceParty?.overseer != leaderName && !candidate.workers.isNullOrEmpty() &&
+                candidate.workHoursLength > 4 && candidate.apparatuses.any { it.idealWorker > 0 } &&
+                candidate.apparatuses.count { it.requiredResourcePerRepair.size >= 3 } >= 2 &&
+                toHome != null && back != null && toHome + back + 90 <= 210
+        }
+        val leader = state.characters[place.manager]!!
+        leader.forceMoveToPlace(place.name)
+        leader.trait.add("engineer")
+        leader.health = 100.0
+        leader.hunger = 0.0
+        leader.thirst = 0.0
+        state.time = place.workHours.first * ReadOnly.IDTH + 61
+        state.idlePop = 100
+        state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
+        state.informations.values.forEach { it.knownTo.remove(leader.name) }
+        state.places.values.forEach { location ->
+            location.isAccidentScene = false
+            location.apparatuses.forEach { it.durability = 100.0; it.engineeringProject = null }
+        }
+        val project = place.apparatuses.first { it.idealWorker > 0 }.apply {
+            plannedWorker = 0
+            engineeringProject = EngineeringProject(
+                construction = true, engineer = leader.name, materials = Resources("structure" to 1.0),
+                requiredManHours = 48.0, targetDurability = 100.0
+            )
+        }
+        place.apparatuses.first { it !== project && it.requiredResourcePerRepair.size >= 3 }.durability = 40.0
+        val meeting = Meeting(
+            state.time + 5 * ReadOnly.IDTH, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
+            hashSetOf(leader.name, place.workplaceParty!!.overseer!!), place.name
+        ).apply { involvedParty = place.workplaceParty!!.name }
+        state.addScheduledMeeting(meeting)
+        fun nextWork() = WorkRoutine(place.name).apply { injectParent(state) }
+            .newRoutineCondition(leader.name, place.name, emptyList())
+        assertTrue(nextWork() is RepairApparatusRoutine)
+        meeting.time = state.time + 3 * ReadOnly.IDTH
+        assertTrue(nextWork() is CollectAgendaEvidenceRoutine)
+        state.addInformation(
+            project.getInformation(null, place.name, state.time, place).apply { knownTo.add(leader.name) }
+        )
+        assertTrue(nextWork() is PrepareInfoRoutine)
+        meeting.time = state.time + 10
+        assertTrue(nextWork() is LeadDivisionMeetingRoutine)
+    }
+
+    @Test
+    fun overseerTravelsToOngoingWorkplaceMeetingAndJoins() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val overseer = state.characters[place.workplaceParty!!.overseer]!!
+        val origin = state.places.values.first {
+            it != place && it.shortestPathAndTimeTo(place.name, overseer.name) != null
+        }
+        overseer.forceMoveToPlace(origin.name)
+        val meeting = Meeting(
+            state.time, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
+            hashSetOf(overseer.name, place.manager!!), place.name, hashSetOf(place.manager!!)
+        ).apply { involvedParty = place.workplaceParty!!.name }
+        state.addOngoingMeeting(meeting)
+        val routine = AttendDivisionMeetingRoutine(meeting.ID).apply { injectParent(state) }
+        assertTrue(routine.newRoutineCondition(overseer.name, origin.name, emptyList()) is MoveRoutine)
+        assertTrue(!routine.failed)
+        overseer.forceMoveToPlace(place.name)
+        val join = routine.execute(overseer.name, place.name)
+        assertTrue(join is JoinMeeting && join.isValid())
+        join.execute()
+        assertTrue(overseer.name in meeting.currentCharacters)
+        assertTrue(routine.hasAttended)
+    }
+
+    @Test
+    fun overseerInterruptsNonEmergencyWorkForWorkplaceMeetingWithoutFailingItPermanently() =
+        withInitializedGameState { state ->
+            val place = suitableWorkplace(state)
+            val overseer = state.characters[place.workplaceParty!!.overseer]!!
+            overseer.forceMoveToPlace(place.name)
+            overseer.health = 100.0
+            overseer.hunger = 0.0
+            overseer.thirst = 0.0
+            state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
+            state.time = place.workHours.first * ReadOnly.IDTH + 61
+            val meeting = Meeting(
+                state.time, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
+                hashSetOf(overseer.name, place.manager!!), place.name
+            ).apply { involvedParty = place.workplaceParty!!.name }
+            state.addScheduledMeeting(meeting)
+            val routine = WorkRoutine(place.name).apply { injectParent(state) }
+            val active = MoveRoutine(place.name).apply { injectParent(state) }
+            assertNull(routine.newRoutineCondition(overseer.name, place.name, listOf(active)))
+            assertTrue(active.failed)
+            routine.onSubroutineFail(active)
+            assertTrue(active.javaClass.simpleName !in routine.failedSubroutineTypes)
+            assertTrue(routine.newRoutineCondition(overseer.name, place.name, emptyList()) is AttendDivisionMeetingRoutine)
+    }
+
+    @Test
+    fun cachedRoutesRespectTravelerAndChangingAccess() = withInitializedGameState { state ->
+        val travelers = state.characters.values.filter { "robot" !in it.trait }.take(2)
+        val first = travelers[0].name
+        val second = travelers[1].name
+        val originName = "corridor_route_test_origin"
+        val destinationName = "corridor_route_test_destination"
+        val origin = Place()
+        val destination = Place()
+        state.places[originName] = origin
+        state.places[destinationName] = destination
+        origin.injectParent(state)
+        destination.injectParent(state)
+        origin.connectedPlaces.add(destinationName)
+        destination.authorizedCharacters.add(first)
+
+        assertTrue(origin.shortestPathAndTimeTo(destinationName, first) != null)
+        assertTrue(origin.shortestPathAndTimeTo(destinationName, second) == null)
+        destination.authorizedCharacters.clear()
+        destination.authorizedCharacters.add(second)
+        assertTrue(origin.shortestPathAndTimeTo(destinationName, first) == null)
+        assertTrue(origin.shortestPathAndTimeTo(destinationName, second) != null)
+    }
+
+    @Test
+    fun legacySerializedRouteCacheCanStillBeRead() {
+        Json.decodeFromString(Place.serializer(), """{"shortestPathCache":{}}""")
+    }
+
+    @Test
+    fun meetingRequestCannotExecuteAtTheWrongWorkplace() = withInitializedGameState { state ->
+        val workplaces = state.places.values.filter {
+            !it.name.contains("corridor") && it.workplaceParty != null && !it.workers.isNullOrEmpty() &&
+                it.apparatuses.any { app ->
+                    !app.isTransportInfrastructure && ConstructionProject.isSupportedApparatus(app.name) &&
+                        app.requiredResourcePerRepair.isNotEmpty()
+                }
+        }
+        val target = workplaces[0]
+        val elsewhere = workplaces[1]
+        val engineer = state.player
+        engineer.trait.add("engineer")
+        val template = target.apparatuses.first {
+            !it.isTransportInfrastructure && ConstructionProject.isSupportedApparatus(it.name) &&
+                it.requiredResourcePerRepair.isNotEmpty()
+        }
+        val construction = ConstructionProject(engineer.name, target.name, template.name, hashMapOf(), state)
+        assertTrue(construction.isValid())
+        val request = Request(construction, hashSetOf(engineer.name))
+        state.registerRequest(request)
+        val meetingRoutine = AttendPrivateMeetingRoutine().apply { injectParent(state) }
+
+        assertEquals(null, meetingRoutine.executeRequestInMeeting(engineer.name, elsewhere.name))
+        val action = meetingRoutine.executeRequestInMeeting(engineer.name, target.name)
+        assertTrue(action is ConstructionProject)
+        assertEquals(target.name, action!!.tgtPlace)
+    }
+
+    @Test
+    fun connectionDependentApparatusCannotBeBuiltWithoutADestination() {
+        assertTrue(Apparatus.MANWAY_NAMES.none(ConstructionProject::isSupportedApparatus))
+        assertTrue(!ConstructionProject.isSupportedApparatus("elevator"))
+        assertTrue(ConstructionProject.isSupportedApparatus("railway"))
+    }
+
+    @Test
+    fun constructionStartsWithoutMaterialsAndProjectStallsWhenSuppliesAreMissing() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val engineer = state.player
+        engineer.trait.add("engineer")
+        val template = place.apparatuses.first { !it.isTransportInfrastructure }
+        val action = ConstructionProject(engineer.name, place.name, template.name, hashMapOf(), state)
+        assertTrue(action.isValid())
+        val before = place.apparatuses.toSet()
+        val frozenBefore = engineer.frozen
+        action.execute()
+        val project = (place.apparatuses - before).single()
+        assertEquals(0, project.plannedWorker)
+        assertEquals(0, project.currentWorker)
+        assertEquals(frozenBefore + 120, engineer.frozen)
+        val material = project.engineeringProject!!.materials.keys.first { project.engineeringProject!!.materials[it] > 0 }
+        place.resources[material] = 0.0
+        project.currentWorker = project.idealWorker
+        project.workHourly(place)
+        assertEquals(0.0, project.engineeringProject!!.completedManHours)
+    }
+
+    @Test
+    fun overseerStaffingRoutineAssignsWorkersAndProjectMakesProgress() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val overseer = place.workplaceParty!!.overseer!!
+        val worker = place.workers!!.first()
+        val apparatus = place.apparatuses.first { it.minTemp <= 300.0 && it.maxTemp >= 300.0 }
+        place.temperature = 300.0
+        place.isAccidentScene = false
+        place.apparatuses.forEach { it.plannedWorker = 0 }
+        worker.forceMoveToPlace(place.name)
+        worker.reliant = 0
+        state.idlePop = 1
+        place.resources["structure"] = 100.0
+        apparatus.durability = 100.0
+        apparatus.engineeringProject = EngineeringProject(
+            construction = true,
+            engineer = overseer,
+            materials = Resources("structure" to 48.0),
+            requiredManHours = 48.0,
+            targetDurability = 100.0
+        )
+        val routine = ProjectStaffingRoutine(place.name, apparatus.ID, 1).apply { injectParent(state) }
+        val action = routine.execute(overseer, place.name)
+        assertTrue(action is SetWorkers)
+        assertTrue(action.isValid())
+        action.execute()
+        place.distributeWorkers()
+        assertEquals(1, apparatus.currentWorker)
+        apparatus.workHourly(place)
+        assertTrue(apparatus.engineeringProject!!.completedManHours > 0.0)
+        assertTrue(place.resources["structure"] < 100.0)
+    }
+
+    @Test
+    fun constructionRequestsCanBeSupportedOrOpposedByMaterialEvidence() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val engineer = state.player
+        val template = place.apparatuses.first {
+            !it.isTransportInfrastructure && it.requiredResourcePerRepair.lastOrNull()?.toHashMap()
+                ?.values?.any { amount -> amount > 0.0 } == true
+        }
+        val action = ConstructionProject(engineer.name, place.name, template.name, hashMapOf(), state)
+        val agenda = MeetingAgenda(
+            AgendaType.REQUEST, engineer.name,
+            attachedRequest = Request(action, hashSetOf(engineer.name))
+        )
+        val materials = template.requiredResourcePerRepair.last()
+        val project = EngineeringProject.create(true, engineer.name, materials, 100.0)
+        val enough = materials * (project.idealWorkers.toDouble() / project.requiredManHours)
+        val info = Information(
+            type = InformationType.RESOURCES, tgtPlace = place.name, resources = enough
+        )
+        val meeting = budgetMeeting(place, place.responsibleDivision!!)
+        val supported = agenda.effectivityEvaluation(state, meeting, info, engineer)
+        assertTrue(supported.effectivity > 0.0)
+        assertTrue(supported.reasons.any { it.localizationKey == "AddInfoEffectivityTooltipUI-RequestConstruction" })
+        info.resources = Resources()
+        assertTrue(agenda.effectivity(state, meeting, info, engineer).first < 0.0)
+    }
+
+    @Test
+    fun privateMeetingProposerSupportsOwnAgendaAfterActiveChildFinishes() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val proposer = state.player
+        val other = state.activeCharacters.values.first { it.name != proposer.name }
+        val template = place.apparatuses.first {
+            !it.isTransportInfrastructure && it.requiredResourcePerRepair.lastOrNull()?.toHashMap()
+                ?.values?.any { amount -> amount > 0.0 } == true
+        }
+        val meeting = Meeting(
+            state.time, Meeting.MeetingType.TALK,
+            hashSetOf(proposer.name, other.name), place.name
+        ).apply {
+            currentCharacters.addAll(scheduledCharacters)
+            currentSpeaker = proposer.name
+            currentAttention = 100
+        }
+        val agenda = MeetingAgenda(AgendaType.REQUEST, proposer.name, attachedRequest = Request(
+            ConstructionProject(other.name, place.name, template.name, hashMapOf(), state),
+            issuedTo = hashSetOf(other.name)
+        ))
+        meeting.agendas += agenda
+        meeting.setCurrentAgenda(agenda)
+        state.addOngoingMeeting(meeting)
+        val routine = AttendPrivateMeetingRoutine(scheduledMeetingName = state.meetingName(meeting)).apply {
+            injectParent(state)
+        }
+        val materials = template.requiredResourcePerRepair.last()
+        val project = EngineeringProject.create(true, other.name, materials, 100.0)
+        val info = Information(
+            type = InformationType.RESOURCES,
+            tgtPlace = place.name,
+            resources = materials * (project.idealWorkers.toDouble() / project.requiredManHours)
+        ).apply { knownTo.add(proposer.name) }
+        state.addInformation(info)
+        val activeChild = AddInfoToAgendaRoutine(true)
+        assertNull(routine.newIMeetingRoutineCondition(proposer.name, place.name, listOf(activeChild)))
+        val response = routine.newIMeetingRoutineCondition(proposer.name, place.name, emptyList())
+        assertTrue(response is AddInfoToAgendaRoutine)
+        response as AddInfoToAgendaRoutine
+        assertTrue(response.support)
+        assertNull(routine.newIMeetingRoutineCondition(proposer.name, place.name, emptyList()))
+        response.injectParent(state)
+        val action = response.execute(proposer.name, place.name)
+        assertTrue(action is AddInfo)
+        assertTrue(action.isValid())
+        action.execute()
+        assertTrue(agenda.persuasiveness > 0.0)
+    }
+
+    @Test
+    fun repairStartsImmediatelyAndPreservesStaffingAccountingAcrossSave() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val app = place.apparatuses.first { it.plannedWorker > 0 }
+        val worker = place.workers!!.first()
+        val previousPlan = app.plannedWorker
+        val previousIdle = state.idlePop
+        val previousReliant = worker.reliant
+        val engineer = state.player
+        engineer.trait.add("engineer")
+        val previousFrozen = engineer.frozen
+        app.durability = 50.0
+        val repair = Repair(engineer.name, place.name, app.ID, state)
+        assertTrue(repair.isValid())
+        repair.execute()
+        assertEquals(0, app.plannedWorker)
+        assertEquals(previousIdle + previousPlan, state.idlePop)
+        assertEquals(previousReliant - previousPlan, worker.reliant)
+        assertEquals(previousFrozen + 120, engineer.frozen)
+        assertEquals(70.0, app.engineeringProject!!.targetDurability)
+
+        val restored = Json.decodeFromString(GameState.serializer(), Json.encodeToString(GameState.serializer(), state))
+        try {
+            restored.injectDependency()
+            val savedApp = restored.places[place.name]!!.getApparatus(app.ID)
+            assertEquals(0, savedApp.plannedWorker)
+            assertEquals(70.0, savedApp.engineeringProject!!.targetDurability)
+        } finally {
+            restored.destroy()
+        }
+    }
+
+    @Test
+    fun projectCompletionConsumesOnlyRemainingMaterials() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val app = place.apparatuses.first { it.minTemp <= 300.0 && it.maxTemp >= 300.0 }
+        place.temperature = 300.0
+        place.resources["structure"] = 20.0
+        place.resources["water"] = 100000.0
+        place.resources["ration"] = 100000.0
+        app.durability = 100.0
+        app.currentWorker = 1
+        app.engineeringProject = EngineeringProject(
+            construction = false,
+            engineer = state.playerName,
+            materials = Resources("structure" to 10.0),
+            requiredManHours = 10.0,
+            targetDurability = 70.0,
+            completedManHours = 9.5
+        )
+        app.workHourly(place)
+        assertEquals(19.5, place.resources["structure"], 1e-9)
+        assertEquals(null, app.engineeringProject)
+        assertEquals(70.0, app.durability)
+    }
+
+    @Test
+    fun setWorkersTransfersOnlyTheChangeInStaffing() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val app = place.apparatuses.first()
+        val overseer = place.workplaceParty!!.overseer!!
+        val worker = place.workers!!.first()
+        val previousIdle = state.idlePop
+        val previousReliant = worker.reliant
+        val action = SetWorkers(overseer, place.name, app.plannedWorker + 1, app.ID, state)
+        assertTrue(action.isValid())
+        action.execute()
+        assertEquals(previousIdle - 1, state.idlePop)
+        assertEquals(previousReliant + 1, worker.reliant)
+    }
+
+    @Test
+    fun engineeringProjectConsumesMaterialsInProportionToPartialCrew() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val apparatus = place.apparatuses.first { it.minTemp <= 300.0 && it.maxTemp >= 300.0 }
+        place.temperature = 300.0
+        place.resources["structure"] = 100.0
+        place.resources["water"] = 100000.0
+        place.resources["ration"] = 100000.0
+        apparatus.durability = 100.0
+        apparatus.currentWorker = 1
+        val project = EngineeringProject(
+            construction = true,
+            engineer = state.playerName,
+            materials = Resources("structure" to 96.0),
+            requiredManHours = 96.0,
+            targetDurability = 100.0
+        )
+        apparatus.engineeringProject = project
+
+        assertEquals(2, apparatus.idealWorker)
+        assertEquals(0.0, apparatus.currentProduction.toHashMap().values.sum(), 1e-9)
+        apparatus.workHourly(place)
+        assertEquals(1.0, project.completedManHours, 1e-9)
+        assertEquals(99.0, place.resources["structure"], 1e-9)
+        assertTrue(apparatus.engineeringProject != null)
+    }
+
+    @Test
+    fun repairPreservesOperationalStorageWhileConstructionDoesNot() = withInitializedGameState { state ->
+        val storage = state.places.values.asSequence().flatMap { it.apparatuses.asSequence() }
+            .first { it.isStorage }
+        val materials = Resources("structure" to 1.0)
+        storage.engineeringProject = EngineeringProject(
+            construction = false,
+            engineer = state.playerName,
+            materials = materials,
+            requiredManHours = 48.0,
+            targetDurability = 70.0,
+            storageWasOperational = true
+        )
+        assertTrue(storage.isStorage)
+        storage.engineeringProject = storage.engineeringProject!!.copy(construction = true)
+        assertTrue(!storage.isStorage)
+    }
+
+    @Test
+    fun competingRegisteredRequestsCanRefuteRegardlessOfSchedule() = withInitializedGameState { state ->
+        val place = suitableWorkplace(state)
+        val speaker = state.player
+        val recipient = state.characters.keys.first { it != speaker.name }
+        val proposed = Request(
+            Wait(recipient, place.name, state),
+            hashSetOf(recipient),
+            executeTime = state.time + 100
+        )
+        val agenda = MeetingAgenda(AgendaType.REQUEST, "proposal", attachedRequest = proposed)
+        val competing = Request(
+            Wait(recipient, place.name, state),
+            hashSetOf(recipient),
+            executeTime = state.time + 1000
+        )
+        val originalAgenda = MeetingAgenda(AgendaType.REQUEST, speaker.name, attachedRequest = competing)
+        val proposal = NewAgenda(speaker.name, place.name, state).apply { this.agenda = originalAgenda }
+        val info = Information(type = InformationType.ACTION, action = proposal).apply {
+            knownTo.add(speaker.name)
+        }
+        val meeting = budgetMeeting(place, place.responsibleDivision!!)
+        competing.generateName()
+
+        assertEquals(0.0, agenda.effectivity(state, meeting, info, speaker).first)
+        state.requests[competing.name] = competing
+        val evaluation = agenda.effectivityEvaluation(state, meeting, info, speaker)
+        assertTrue(evaluation.effectivity < 0.0)
+        assertTrue(evaluation.reasons.any { it.localizationKey == "AddInfoEffectivityTooltipUI-RequestBusy" })
+
+        competing.completed = true
+        assertEquals(0.0, agenda.effectivity(state, meeting, info, speaker).first)
+    }
+
     @Test
     fun authorPerformanceEvidenceAppliesToEveryAgendaAndExistingPlanners() = withInitializedGameState { state ->
         val place = suitableWorkplace(state)

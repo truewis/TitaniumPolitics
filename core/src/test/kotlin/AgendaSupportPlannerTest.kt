@@ -9,13 +9,18 @@ import com.titaniumPolitics.game.core.Information
 import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.Party
+import com.titaniumPolitics.game.core.PredictedAgendaSupport
+import com.titaniumPolitics.game.core.MeetingAgenda
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.Resources
 import com.titaniumPolitics.game.core.Request
 import com.titaniumPolitics.game.core.NPCRoutines.AddInfoToAgendaRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.AttendDivisionMeetingRoutine
+import com.titaniumPolitics.game.core.NPCRoutines.leaderNextSpeaker
+import com.titaniumPolitics.game.core.gameActions.EndSpeech
 import com.titaniumPolitics.game.core.gameActions.Examine
 import com.titaniumPolitics.game.core.gameActions.PrepareInfo
+import com.titaniumPolitics.game.core.gameActions.SetWorkers
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -54,14 +59,17 @@ class AgendaSupportPlannerTest {
             )
             state.informations.values
                 .filter { it.tgtPlace == workplace.name && it.type == InformationType.RESOURCES }
-                .forEach { it.knownTo.remove(leader) }
+                .forEach {
+                    it.knownTo.remove(leader)
+                }
+            state.informations.values.forEach { it.knownTo.remove(report) }
 
             val meeting = upcomingMeeting(state, party)
             state.addScheduledMeeting(meeting)
             val positivePredictions = AgendaSupportPlanner.predictFor(state, report)
 
             val info = Information(
-                author = report,
+                author = null,
                 creationTime = state.time,
                 type = InformationType.RESOURCES,
                 tgtTime = state.time,
@@ -73,6 +81,8 @@ class AgendaSupportPlannerTest {
             }
             state.addInformation(info)
             val reportCharacter = state.characters[report]!!
+            reportCharacter.stats.ethos = 10
+            reportCharacter.stats.pathos = 10
             positivePredictions.forEach { prediction ->
                 assertEquals(
                     prediction.agenda.effectivityEvaluation(
@@ -178,6 +188,12 @@ class AgendaSupportPlannerTest {
             state.removeScheduledMeeting(meeting.ID)
             state.addOngoingMeeting(meeting)
 
+            state.setMutuality(report, leader, 47.5 - state.getMutuality(report, leader))
+            val neutralResponse = AttendDivisionMeetingRoutine(meeting.ID).also {
+                it.injectParent(state)
+            }.newIMeetingRoutineCondition(report, meeting.place, emptyList())
+            assertTrue(neutralResponse is AddInfoToAgendaRoutine && neutralResponse.support)
+            state.setMutuality(report, leader, 25.0 - state.getMutuality(report, leader))
             val response = AttendDivisionMeetingRoutine(state.meetingName(meeting)).also {
                 it.injectParent(state)
             }.newIMeetingRoutineCondition(report, meeting.place, emptyList())
@@ -185,6 +201,122 @@ class AgendaSupportPlannerTest {
                 response is AddInfoToAgendaRoutine && !response.support,
                 "A report with a hostile relationship to the leader should oppose the leader's request."
             )
+            state.removeOngoingMeeting(meeting.ID)
+        }
+
+    @Test
+    fun neutralReportsPredictSupportAndNonEngineersCanExamineApparatus() =
+        withInitializedGameState { state ->
+            val party = state.parties.values.first { party ->
+                party.type == Party.Type.WORKPLACE && party.leader != null &&
+                    party.workplace.responsibleDivision != null &&
+                    party.members.any {
+                        it != party.leader &&
+                            state.characters[it]?.division?.name == party.workplace.responsibleDivision
+                    }
+            }
+            val leader = party.leader!!
+            val report = party.members.first {
+                it != leader && state.characters[it]?.division?.name == party.workplace.responsibleDivision
+            }
+            val character = state.characters.getValue(report)
+            character.trait.remove("engineer")
+            state.setMutuality(report, leader, 47.5 - state.getMutuality(report, leader))
+            state.informations.values.filter {
+                it.tgtPlace == party.workplace.name && it.type == InformationType.APPARATUS
+            }.forEach { it.knownTo.remove(leader) }
+            val meeting = upcomingMeeting(state, party)
+            state.addScheduledMeeting(meeting)
+            val prediction = AgendaSupportPlanner.predictFor(state, report).firstOrNull {
+                (it.agenda.attachedRequest?.action as? Examine)?.let { action ->
+                    action.tgtPlace == party.workplace.name && action.what == InformationType.APPARATUS
+                } == true
+            }
+            assertNotNull(prediction)
+            assertTrue(prediction!!.support)
+            assertTrue(Examine(report, party.workplace.name, InformationType.APPARATUS).apply {
+                injectParent(state)
+            }.isValid())
+            state.informations.values.filter {
+                it.tgtPlace == party.workplace.name && it.type == InformationType.APPARATUS
+            }.forEach { it.knownTo.remove(report) }
+            val apparatus = party.workplace.apparatuses.first()
+            val staffing = PredictedAgendaSupport(
+                meeting,
+                MeetingAgenda(
+                    AgendaType.REQUEST, leader,
+                    attachedRequest = Request(
+                        SetWorkers(report, party.workplace.name, 1, apparatus.ID),
+                        hashSetOf(report), hashSetOf(leader)
+                    )
+                ),
+                support = true
+            )
+            assertEquals(
+                AgendaEvidenceNeed(party.workplace.name, InformationType.APPARATUS),
+                AgendaSupportPlanner.nextInformationNeed(state, report, listOf(staffing))
+            )
+            state.setMutuality(report, leader, 44.0 - state.getMutuality(report, leader))
+            assertFalse(AgendaSupportPlanner.predictFor(state, report).first {
+                (it.agenda.attachedRequest?.action as? Examine)?.what == InformationType.APPARATUS
+            }.support)
+        }
+
+    @Test
+    fun leaderHandsSpeechToSupporterInsteadOfSomeoneTheyLikeWhoOpposes() =
+        withInitializedGameState { state ->
+            val party = state.parties.values.first {
+                it.type == Party.Type.WORKPLACE && it.leader != null && it.realMembers.size >= 3
+            }
+            val leader = party.leader!!
+            val (supporter, opponent) = party.realMembers.filter { it != leader }.take(2)
+            state.setMutuality(supporter, leader, 50.0 - state.getMutuality(supporter, leader))
+            state.setMutuality(opponent, leader, 35.0 - state.getMutuality(opponent, leader))
+            state.setMutuality(leader, opponent, 90.0 - state.getMutuality(leader, opponent))
+            state.setMutuality(leader, supporter, 40.0 - state.getMutuality(leader, supporter))
+            val meeting = Meeting(
+                state.time, Meeting.MeetingType.DIVISION_DAILY_CONFERENCE,
+                hashSetOf(leader, supporter, opponent), party.workplace.name,
+                currentCharacters = hashSetOf(leader, supporter, opponent)
+            ).apply {
+                involvedParty = party.name
+                currentSpeaker = leader
+                currentAttention = 100
+            }
+            val agenda = com.titaniumPolitics.game.core.MeetingAgenda(
+                AgendaType.REQUEST, leader,
+                attachedRequest = Request(
+                    Examine(leader, party.workplace.name, InformationType.RESOURCES), hashSetOf(supporter)
+                )
+            )
+            meeting.agendas.add(agenda)
+            meeting.setCurrentAgenda(agenda)
+            state.addOngoingMeeting(meeting)
+            assertEquals(supporter, leaderNextSpeaker(state, meeting, leader))
+            val handoff = AddInfoToAgendaRoutine(true, meeting.ID).apply { injectParent(state) }
+                .execute(leader, meeting.place)
+            assertTrue(handoff is EndSpeech)
+            assertEquals(supporter, (handoff as EndSpeech).nextSpeaker)
+            assertTrue(handoff.isValid())
+            state.setMutuality(opponent, leader, 60.0 - state.getMutuality(opponent, leader))
+            val info = Information(
+                type = InformationType.RESOURCES, tgtPlace = party.workplace.name,
+                creationTime = state.time, tgtTime = state.time
+            ).apply {
+                life = ReadOnly.const("InfoLifetime") * 0.2
+                knownTo.add(supporter)
+            }
+            state.characters.getValue(supporter).stats.apply { ethos = 10; pathos = 10 }
+            state.addInformation(info)
+            state.characters.getValue(supporter).preparedInfoKeys.add(info.name)
+            assertTrue(agenda.effectivityScore(state, meeting, info, state.characters.getValue(supporter)) > 0.0)
+            assertEquals(supporter, leaderNextSpeaker(state, meeting, leader))
+            state.setMutuality(opponent, leader, 35.0 - state.getMutuality(opponent, leader))
+            state.setMutuality(supporter, leader, 35.0 - state.getMutuality(supporter, leader))
+            assertEquals(opponent, leaderNextSpeaker(state, meeting, leader))
+            meeting.currentCharacters.remove(supporter)
+            meeting.currentCharacters.remove(opponent)
+            assertEquals(null, leaderNextSpeaker(state, meeting, leader))
             state.removeOngoingMeeting(meeting.ID)
         }
 

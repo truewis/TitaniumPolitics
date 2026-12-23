@@ -156,6 +156,7 @@ class Place : GameStateElement() {
             // If this place is not a corridor, you can only move to corridors or manways with durability > 0.
             // Elevator corridors are only accessible when the elevator apparatus has energy and durability > 0.
             (name.contains("corridor") || isBuildingIn == placeTo || parent.places[placeTo]?.isBuildingIn == name || apparatuses.any {
+                if (it.engineeringProject != null) return@any false
                 (it.name in Apparatus.MANWAY_NAMES && it.ID == "${it.name}_$placeTo" && it.durability > 0.0) ||
                     (it.name == "elevator" && it.ID == "elevator_$placeTo" && it.durability > 0.0 && resourceShortOfHourly(it) == null)
             })
@@ -200,7 +201,7 @@ class Place : GameStateElement() {
      */
     val logisticsCapacity: Double
         get() = currentAvailableLabor * ReadOnly.const("LogisticsBaseCapacityPerWorker") +
-                apparatuses.filter { it.isLogistics && it.durability > 0 }
+                apparatuses.filter { it.isLogistics && it.durability > 0 && it.engineeringProject == null }
                     .sumOf { it.currentWorker * it.logisticsCapacityPerWorker * it.netEfficiency }
 
     // ---- Corridor space budget ----
@@ -309,9 +310,15 @@ class Place : GameStateElement() {
     var accidentInformationKeys =
         hashSetOf<String>()//Information about the last accident. Non empty only when isAccidentScene is true.
 
+    private var staffingInitialized = false
+
     override fun injectParent(gameState: GameState) {
         super.injectParent(gameState)
-        apparatuses.forEach { it.plannedWorker = it.idealWorker }
+        clearShortestPathCache()
+        if (!staffingInitialized) {
+            apparatuses.filter { it.engineeringProject == null }.forEach { it.plannedWorker = it.idealWorker }
+            staffingInitialized = true
+        }
     }
 
     /**Check the gas pressure of the connected places and slowly equalize it. This function is called every time step.*/
@@ -360,23 +367,21 @@ class Place : GameStateElement() {
             return
         } //If there is an accident, no one works until it is resolved.
         val workableApparatus = apparatuses.filter {
-            resourceShortOfHourly(it) == null && gasResourceShortOfHourly(it) == null && it.durability > 0
-        }
+            it.plannedWorker > 0 && it.durability > 0 &&
+                resourceShortOfHourly(it) == null && gasResourceShortOfHourly(it) == null
+        }.sortedBy { it.ID }
         apparatuses.forEach {
             it.currentWorker = 0
         }//Reset the currentWorkers. Note that this must come after the condition check, because wages are included in required resources.
-        val idealWorker = workableApparatus.sumOf { apparatus -> apparatus.idealWorker }
-        var sum = 0
-        workableApparatus.forEachIndexed lambda@{ index, apparatus ->
-            if (index == workableApparatus.size - 1)//If last apparatus in the place, we have to allocate the rest of the worker.
-            {
-                apparatus.currentWorker = currentAvailableLabor - sum
-            } else {
-                if (idealWorker != 0)
-                    apparatus.currentWorker =
-                        currentAvailableLabor * apparatus.idealWorker / idealWorker//Distribute workers according to ideal worker
-                sum += apparatus.currentWorker
-            }
+        val idealWorker = workableApparatus.sumOf { apparatus -> apparatus.plannedWorker }
+        val available = minOf(currentAvailableLabor, idealWorker).coerceAtLeast(0)
+        var plannedSoFar = 0L
+        var assignedSoFar = 0
+        workableApparatus.forEach { apparatus ->
+            plannedSoFar += apparatus.plannedWorker
+            val allocated = (plannedSoFar * available / idealWorker).toInt()
+            apparatus.currentWorker = allocated - assignedSoFar
+            assignedSoFar = allocated
         }
     }
 
@@ -452,12 +457,21 @@ class Place : GameStateElement() {
     }
 
     private val shortestPathCache = mutableMapOf<String, Pair<List<String>, Int>?>()
+    @Transient
+    private val travelerPathCache = mutableMapOf<Pair<String, String>, Pair<List<String>, Int>>()
     fun clearShortestPathCache() {
         shortestPathCache.clear()
+        travelerPathCache.clear()
     }
 
     fun shortestPathAndTimeTo(targetName: String, sbjChar: String): Pair<List<String>, Int>? {
-        shortestPathCache[targetName]?.let { return it }
+        val cacheKey = targetName to sbjChar
+        travelerPathCache[cacheKey]?.let { cached ->
+            if (cached.first.zipWithNext().all { (from, to) ->
+                    parent.places[from]?.movableConnectedPlaces(sbjChar)?.contains(to) == true
+                }) return cached
+            travelerPathCache.remove(cacheKey)
+        }
         val distances = mutableMapOf<String, Int>().withDefault { Int.MAX_VALUE }
         val previous = mutableMapOf<String, String?>()
         val visited = mutableSetOf<String>()
@@ -502,7 +516,7 @@ class Place : GameStateElement() {
             current = previous[current]
         }
         val result = path to finalCost * ReadOnly.constInt("MoveDuration")
-        shortestPathCache[targetName] = result
+        travelerPathCache[cacheKey] = result
         return result
     }
 

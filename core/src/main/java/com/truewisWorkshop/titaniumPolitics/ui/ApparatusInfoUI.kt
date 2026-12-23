@@ -61,8 +61,27 @@ class ApparatusInfoUI : WindowUI("ApparatusInfoTitle") {
             row()
             add(DescriptionLabel(ReadOnly.appProp(information.tgtApparatusName!! + "-desc"))).size(400f, 100f).fill()
             row()
+            information.variables["projectRequiredManHours"]?.let { required ->
+                val completed = information.variables["projectCompletedManHours"] ?: 0.0
+                val kind = if (information.variables["projectConstruction"] == 1.0)
+                    ReadOnly.prop("EngineeringUI-Construction") else ReadOnly.prop("EngineeringUI-Repair")
+                val materials = information.resources.toHashMap().entries
+                    .filter { it.value > 1e-9 }
+                    .sortedBy { it.key }
+                    .joinToString("\n") { "${ReadOnly.itemProp(it.key)}: %.2f".format(it.value) }
+                val summary = ReadOnly.prop("EngineeringUI-Progress").format(
+                    kind, completed, required, information.variables["plannedWorker"]?.toInt() ?: 0,
+                    information.variables["currentWorker"]?.toInt() ?: 0,
+                    information.variables["idealWorker"]?.toInt() ?: 0
+                ) + "\n" + (information.description?.let { ReadOnly.prop("EngineeringUI-status-$it") } ?: "") +
+                    "\n" + ReadOnly.prop("EngineeringUI-RemainingMaterials") + "\n" + materials
+                add(DescriptionLabel(summary)).width(600f).minHeight(160f).fillX()
+                row()
+            }
             add(TypingLabel("", Scene2DSkin.defaultSkin, "description").apply {
-                val text1 = if ((information.variables["durability"] ?: 1.0) > .0) {
+                val text1 = if (information.variables.containsKey("projectRequiredManHours")) {
+                    ReadOnly.prop("EngineeringUI-InProgress")
+                } else if ((information.variables["durability"] ?: 1.0) > .0) {
                     ReadOnly.appProp("status-running")
                         .format(
                             ReadOnly.appProp(information.tgtApparatusName ?: ReadOnly.appProp("unknownApparatus")),

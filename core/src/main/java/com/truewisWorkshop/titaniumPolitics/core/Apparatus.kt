@@ -25,6 +25,7 @@ class Apparatus {
     var laborValuePerHour = 1.0
     var plannedWorker = 0
     var currentWorker = 0
+    var engineeringProject: EngineeringProject? = null
     var name = ""
     var ID = UUID.randomUUID().toString() //Since many apparatus have same name, they need an identifier.
     var durability = 0.0
@@ -49,7 +50,8 @@ class Apparatus {
     var status_danger = ""
 
     val isStorage
-        get() = definition.isStorage
+        get() = definition.isStorage && (engineeringProject == null ||
+                engineeringProject?.let { !it.construction && it.storageWasOperational } == true)
     val storageType: Pair<String, Double>
         get() {
             if (!isStorage) {
@@ -113,7 +115,7 @@ class Apparatus {
 
     /** Actual throughput, accounting for efficiency and worker assignment. */
     val actualThroughput: Double
-        get() = if (durability <= 0.0) 0.0
+        get() = if (durability <= 0.0 || engineeringProject != null) 0.0
         else if (manpowerOnly) currentWorker * throughputPerWorker * netEfficiency
         else baseThroughput * netEfficiency
 
@@ -123,6 +125,7 @@ class Apparatus {
      */
     fun canCarryResource(resourceKey: String): Boolean {
         if (!isTransportInfrastructure) return false
+        if (engineeringProject != null) return false
         if (durability <= 0.0) return false
         val filter = resourceFilter
         return when (transportType) {
@@ -234,7 +237,11 @@ class Apparatus {
         get() = (temperature / 300).pow(tempCoef) *
                 (if (temperature > maxTemp) exp((1 - temperature / maxTemp) * 30) else if (temperature < minTemp) exp((1 - minTemp / temperature) * 30) else 1.0) *
                 (if (durability <= 0) 0 else 1) *
-                (if (idealWorker == 0) 1 else if (currentWorker <= idealWorker) currentWorker / idealWorker else 1 + (currentWorker - idealWorker) / idealWorker / 2)//Labor efficiency drops to 50% if overcrowded.
+                (if (idealWorker == 0) 1.0 else if (engineeringProject != null) {
+                    if (currentWorker <= idealWorker) currentWorker.toDouble() / idealWorker
+                    else 1.0 + (currentWorker - idealWorker).toDouble() / idealWorker / 2
+                } else if (currentWorker <= idealWorker) (currentWorker / idealWorker).toDouble()
+                else (1 + (currentWorker - idealWorker) / idealWorker / 2).toDouble())
 
     val requiredResourcePerRepair: ArrayList<Resources>
         get() {
@@ -265,13 +272,21 @@ class Apparatus {
     private val idealHeatProduction
         get() = definition.idealHeatProduction
     val idealWorker
-        get() = definition.idealWorker
+        get() = engineeringProject?.idealWorkers ?: definition.idealWorker
     val currentWages get() = currentWorker * laborValuePerHour * const("WorkerWaterConsumptionRate")
 
     val currentProduction: Resources
-        get() = idealProduction * netEfficiency
+        get() = if (engineeringProject != null) Resources() else idealProduction * netEfficiency
     val currentConsumption: Resources
-        get() = idealConsumption * netEfficiency + Resources("ration" to currentWages, "water" to currentWages)
+        get() {
+            val project = engineeringProject
+            val inputs = if (project == null) idealConsumption * netEfficiency
+            else project.materials * (minOf(
+                project.requiredManHours - project.completedManHours,
+                project.idealWorkers * netEfficiency
+            ).coerceAtLeast(0.0) / project.requiredManHours / S_PER_HR)
+            return inputs + Resources("ration" to currentWages, "water" to currentWages)
+        }
 
     /**
      * Hourly operation budget of this apparatus, including the consumption of workers.
@@ -287,16 +302,17 @@ class Apparatus {
             )
         }
     val hourlyOperationResource: Resources
-        get() = idealConsumption * 1 + Resources(
+        get() = (engineeringProject?.let { it.materials * (it.idealWorkers / it.requiredManHours / S_PER_HR) }
+            ?: idealConsumption) + Resources(
             "ration" to idealWorker * laborValuePerHour * const("WorkerWaterConsumptionRate"),
             "water" to idealWorker * laborValuePerHour * const("WorkerWaterConsumptionRate")
         )
     val currentAbsorption: Resources
-        get() = idealAbsorption * netEfficiency
+        get() = if (engineeringProject != null) Resources() else idealAbsorption * netEfficiency
     val currentGasGeneration: Resources
-        get() = idealGasGeneration * netEfficiency
+        get() = if (engineeringProject != null) Resources() else idealGasGeneration * netEfficiency
     val currentDistribution: Resources
-        get() = idealDistribution * netEfficiency + Resources("ration" to currentWages, "water" to currentWages)
+        get() = if (engineeringProject != null) Resources() else idealDistribution * netEfficiency + Resources("ration" to currentWages, "water" to currentWages)
     val currentHeatProduction: Double
         get() = idealHeatProduction * netEfficiency + currentWorker * const("WorkingHumanHeatProduction")
 
@@ -423,6 +439,26 @@ class Apparatus {
     fun workHourly(place: Place) {
         temperature = place.temperature //Update the temperature of the apparatus to the ambient temperature.
         laborValuePerHour = place.parent.laborValuePerHour
+
+        engineeringProject?.let { project ->
+            if (currentWorker <= 0 || durability <= 0.0 || place.resourceShortOfHourly(this) != null) return
+            val completed = minOf(
+                project.requiredManHours - project.completedManHours,
+                project.idealWorkers * netEfficiency
+            )
+            place.resources -= currentConsumption * S_PER_HR
+            Resources("ration" to currentWages, "water" to currentWages).forEach {
+                place.workers!!.first().resources[it.key] += it.value * S_PER_HR
+                place.marketSupplyEstimateWeekly[it.key] += it.value * S_PER_HR
+            }
+            place.addHeat(currentWorker * const("WorkingHumanHeatProduction") * S_PER_HR)
+            project.completedManHours += completed
+            if (project.completedManHours >= project.requiredManHours - 1e-9) {
+                durability = project.targetDurability
+                engineeringProject = null
+            }
+            return
+        }
 
         depreciateHourly()
         //Check if it is workable------------------------------------------------------------------------------
@@ -597,7 +633,7 @@ class Apparatus {
 
         //Generate apparatus damage.
         durability -= if (catastrophic) 75 else 30
-        getInformation(null, place.name, place.parent.time).also {
+        getInformation(null, place.name, place.parent.time, place).also {
             place.parent.addInformation(it)
             //Add all people in the place to the known list.
             it.knownTo.addAll(place.characters)
@@ -621,7 +657,7 @@ class Apparatus {
         }
     }
 
-    fun getInformation(sbjCharacter: String?, tgtPlace: String, time: Int) = Information(
+    fun getInformation(sbjCharacter: String?, tgtPlace: String, time: Int, place: Place? = null) = Information(
         author = sbjCharacter,
         creationTime = time,
         type = InformationType.APPARATUS,
@@ -630,6 +666,17 @@ class Apparatus {
         tgtApparatusName = name,
         tgtApparatusID = ID,
         amount = durability.toInt(),
+        description = if (engineeringProject == null || place == null) null else when {
+            place.isAccidentScene -> "accident"
+            durability <= 0.0 -> "damaged"
+            plannedWorker == 0 -> "unstaffed"
+            hourlyOperationResource.keys.any { place.resources[it] < hourlyOperationResource[it] * S_PER_HR } -> "materials"
+            currentWorker == 0 -> "absent"
+            else -> "working"
+        },
+        resources = engineeringProject?.let {
+            it.materials * (1.0 - it.completedManHours / it.requiredManHours).coerceIn(0.0, 1.0)
+        } ?: Resources(),
         variables = hashMapOf(
             "durability" to durability,
             "maxTemp" to maxTemp,
@@ -639,9 +686,15 @@ class Apparatus {
             "idealWorker" to idealWorker.toDouble(),
             "efficiency" to netEfficiency,
             "danger" to currentDangerRecord,
-            "graveDanger" to currentGraveDangerRecord
-
-        )
+            "graveDanger" to currentGraveDangerRecord,
+            "plannedWorker" to plannedWorker.toDouble()
+        ).apply {
+            engineeringProject?.let {
+                put("projectConstruction", if (it.construction) 1.0 else 0.0)
+                put("projectCompletedManHours", it.completedManHours)
+                put("projectRequiredManHours", it.requiredManHours)
+            }
+        }
     )
 
     override fun toString(): String {

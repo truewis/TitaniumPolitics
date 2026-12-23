@@ -9,6 +9,33 @@ import kotlin.math.max
 class LeadDivisionMeetingRoutine(override val meetingName: String) : MeetingRoutine() {
     private val triedPolicyEvidence = hashSetOf<String>()
 
+    fun announcesWaitingAt(time: Int): Boolean = variables["workplaceWaitAnnouncement"] == time.toString()
+
+    override fun joinMeetingActions(name: String, place: String): GameAction? {
+        val scheduled = gState.scheduledMeetings[meetingName]
+        val party = scheduled?.involvedParty?.let { gState.parties[it] }
+        if (scheduled != null && party?.type == Party.Type.WORKPLACE && party.leader == name &&
+            place == scheduled.place && scheduled.isValidTimeToStart(gState.time)
+        ) {
+            val missingReports = (scheduled.scheduledCharacters - name).any {
+                it !in gState.places[place]!!.characters || gState.characters[it]?.currentMeeting != null
+            }
+            if (missingReports) {
+                val waitStart = variables.getOrPut("workplaceWaitStart") { gState.time.toString() }.toInt()
+                val deadline = minOf(
+                    waitStart + ReadOnly.IDTH / 2,
+                    scheduled.time + ReadOnly.constInt("MeetingStartTolerance")
+                )
+                if (gState.time + ReadOnly.constInt("WaitDuration") <= deadline) {
+                    if ("workplaceWaitAnnouncement" !in variables)
+                        variables["workplaceWaitAnnouncement"] = gState.time.toString()
+                    return Wait(name, place, gState)
+                }
+            }
+        }
+        return super.joinMeetingActions(name, place)
+    }
+
     init {
         priority = PRIORITY_MEETING
     }
@@ -18,9 +45,12 @@ class LeadDivisionMeetingRoutine(override val meetingName: String) : MeetingRout
         place: String,
         subroutines: List<Routine>
     ): IMeetingRoutine? {
+        if (meeting.currentSpeaker != name || subroutines.isNotEmpty()) return null
         supportProofOfWork(name)?.let { return it }
         val agenda = meeting.currentAgenda?.takeIf {
-            it.type == AgendaType.POLICY_CHANGE && it.author == name
+            it.author == name && (it.type == AgendaType.POLICY_CHANGE ||
+                (it.type == AgendaType.REQUEST && it.attachedRequest?.origin ==
+                    "routine.LeadDivisionMeetingRoutine.project_staffing"))
         } ?: return null
         if (!triedPolicyEvidence.add(policyAgendaKey(agenda))) return null
         return AddInfoToAgendaRoutine(
@@ -41,6 +71,28 @@ class LeadDivisionMeetingRoutine(override val meetingName: String) : MeetingRout
             //If there is a command that is within the set time window, issued party is trusted enough, and seems to be executable at some place(AvailableActions), start execution routine.
             //Note that the command may not be valid even if it in AvailableActions list. For example, if the character is already at the place, move command is not valid.
             executeRequestInMeeting(name, place)?.let { return it }
+            if (party.type == Party.Type.WORKPLACE && party.leader == name &&
+                meeting.currentAgenda == null && meeting.agendas.size < 4
+            ) {
+                val staffing = projectStaffingAction(gState, name, party.workplace)
+                if (staffing != null && staffing.sbjCharacter != name &&
+                    staffing.sbjCharacter in meeting.currentCharacters &&
+                    meeting.agendas.none {
+                        (it.attachedRequest?.action as? SetWorkers)?.apparatusID == staffing.apparatusID
+                    }
+                ) {
+                    val agenda = MeetingAgenda(
+                        AgendaType.REQUEST, name, attachedRequest = Request(
+                            staffing, issuedTo = hashSetOf(staffing.sbjCharacter), issuedBy = hashSetOf(name),
+                            origin = "routine.LeadDivisionMeetingRoutine.project_staffing"
+                        )
+                    )
+                    NewAgenda(name, place, gState).also {
+                        it.agenda = agenda
+                        if (it.isValid()) return it
+                    }
+                }
+            }
             //1. Pay the salary if not paid yet.
             Salary(name, place).also {
                 it.injectParent(gState)
@@ -190,9 +242,7 @@ class LeadDivisionMeetingRoutine(override val meetingName: String) : MeetingRout
 
             //8. End meeting if attention is low.
             endMeetingIfLowAttention(name, place)?.let { return it }
-            //If nothing else to talk about, end the speech. The next speaker is the character with the highest mutuality.
-            val nextSpeaker = meeting.currentCharacters.minus(name)
-                .maxByOrNull { gState.getMutuality(name, it) }
+            val nextSpeaker = leaderNextSpeaker(gState, meeting, name)
                 ?: return EndMeeting(name, place)
             return EndSpeech(name, place, nextSpeaker, gState)
         }
@@ -302,4 +352,33 @@ class LeadDivisionMeetingRoutine(override val meetingName: String) : MeetingRout
             }
         return null
     }
+}
+
+internal fun leaderNextSpeaker(state: GameState, meeting: Meeting, leader: String): String? {
+    val candidates = (meeting.currentCharacters - leader).filter { it in state.characters }
+    val agenda = meeting.currentAgenda
+    val party = meeting.involvedParty?.let { state.parties[it] }
+    if (party?.leader == leader && agenda?.author == leader) {
+        val supporters = candidates.filter { candidate ->
+            if (agenda.type == AgendaType.POLICY_CHANGE) {
+                val policy = agenda.subjectParams["policy"] ?: return@filter false
+                PolicyCatalog.preferenceScore(party, policy, candidate, leader) >=
+                    PolicyCatalog.POLICY_STANCE_THRESHOLD
+            } else {
+                state.getMutNorm(candidate, leader) >= AgendaSupportPlanner.LEADER_DISLIKE_THRESHOLD
+            }
+        }
+        val presented = meeting.agendas.flatMap { it.informationKeys }.toSet()
+        return supporters.maxWithOrNull(
+            compareBy<String> { candidate ->
+                val character = state.characters.getValue(candidate)
+                character.preparedInfoKeys.any { key ->
+                    val info = state.informations[key]
+                    info != null && candidate in info.knownTo && key !in presented &&
+                        agenda.effectivityScore(state, meeting, info, character) > 0.0
+                }
+            }.thenBy { state.getMutuality(it, leader) }.thenBy { it }
+        ) ?: candidates.maxByOrNull { state.getMutuality(leader, it) }
+    }
+    return candidates.maxByOrNull { state.getMutuality(leader, it) }
 }

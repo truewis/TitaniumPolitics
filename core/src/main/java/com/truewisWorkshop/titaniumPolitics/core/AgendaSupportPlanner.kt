@@ -2,6 +2,8 @@ package com.titaniumPolitics.game.core
 
 import com.titaniumPolitics.game.core.gameActions.Examine
 import com.titaniumPolitics.game.core.gameActions.Salary
+import com.titaniumPolitics.game.core.gameActions.SetWorkers
+import com.titaniumPolitics.game.core.NPCRoutines.projectStaffingAction
 import kotlin.math.abs
 
 data class PredictedAgendaSupport(
@@ -16,7 +18,7 @@ data class AgendaEvidenceNeed(
 )
 
 object AgendaSupportPlanner {
-    private const val RELATIONSHIP_THRESHOLD = 0.1
+    internal const val LEADER_DISLIKE_THRESHOLD = -0.1
     private const val FRESH_INFO_THRESHOLD = 0.75
 
     fun predictFor(state: GameState, characterName: String): List<PredictedAgendaSupport> {
@@ -34,18 +36,32 @@ object AgendaSupportPlanner {
             .forEach { scheduledMeeting ->
                 val party = scheduledMeeting.involvedParty?.let { state.parties[it] } ?: return@forEach
                 val leader = party.leader ?: return@forEach
-                if (characterName !in party.members ||
-                    characterName == leader ||
-                    leader !in scheduledMeeting.scheduledCharacters
-                ) return@forEach
+                if (characterName !in party.members || leader !in scheduledMeeting.scheduledCharacters)
+                    return@forEach
 
-                val relationship = state.getMutNorm(characterName, leader)
-                val favorsLeader = when {
-                    relationship > RELATIONSHIP_THRESHOLD -> true
-                    relationship < -RELATIONSHIP_THRESHOLD -> false
-                    else -> null
-                }
+                val relationship = if (characterName == leader) 1.0 else state.getMutNorm(characterName, leader)
+                val favorsLeader = relationship >= LEADER_DISLIKE_THRESHOLD
                 val meeting = scoringMeeting(scheduledMeeting)
+
+                if (party.type == Party.Type.WORKPLACE) {
+                    val staffing = projectStaffingAction(state, leader, party.workplace)
+                    if (staffing != null && staffing.sbjCharacter != leader &&
+                        staffing.sbjCharacter in scheduledMeeting.scheduledCharacters
+                    ) {
+                        predictions += PredictedAgendaSupport(
+                            meeting,
+                            MeetingAgenda(
+                                AgendaType.REQUEST, leader, attachedRequest = Request(
+                                    staffing, issuedTo = hashSetOf(staffing.sbjCharacter),
+                                    issuedBy = hashSetOf(leader),
+                                    origin = "routine.LeadDivisionMeetingRoutine.project_staffing"
+                                )
+                            ),
+                            support = favorsLeader
+                        )
+                    }
+                }
+                if (characterName == leader) return@forEach
 
                 if (party.type in setOf(Party.Type.WORKPLACE, Party.Type.DIVISION)) {
                     PolicyCatalog.bestProposal(party, leader, scheduledMeeting.scheduledCharacters)
@@ -86,7 +102,7 @@ object AgendaSupportPlanner {
                         }
                 }
 
-                if (favorsLeader != null) {
+                run {
                     val places = when (party.type) {
                         Party.Type.DIVISION -> party.divisionPlaces.toList()
                         Party.Type.WORKPLACE -> listOf(party.workplace)
@@ -203,6 +219,10 @@ object AgendaSupportPlanner {
                     AgendaEvidenceNeed(requestAction.tgtPlace, InformationType.RESOURCES)
                 )
 
+                is SetWorkers -> listOf(
+                    AgendaEvidenceNeed(requestAction.tgtPlace, InformationType.APPARATUS)
+                )
+
                 else -> if (prediction.agenda.type == AgendaType.POLICY_CHANGE) {
                     val party = prediction.meeting.involvedParty?.let { state.parties[it] }
                         ?: return@forEach
@@ -217,7 +237,14 @@ object AgendaSupportPlanner {
             }
 
             needs.forEach { need ->
-                if (need in freshInformationNeeds) return@forEach
+                val hasFreshInformation = if (requestAction is SetWorkers) {
+                    state.informations.values.any {
+                        characterName in it.knownTo && it.type == need.informationType &&
+                            it.tgtPlace == need.targetPlace && it.tgtApparatusID == requestAction.apparatusID &&
+                            (lifetime <= 0.0 || it.life / lifetime >= FRESH_INFO_THRESHOLD)
+                    }
+                } else need in freshInformationNeeds
+                if (hasFreshInformation) return@forEach
 
                 val action = Examine(characterName, need.targetPlace, need.informationType).apply {
                     injectParent(state)

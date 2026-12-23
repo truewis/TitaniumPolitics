@@ -80,12 +80,11 @@ sealed class MeetingRoutine : Routine() {
             return failed()
             return null
         }
-        //If mt is scheduled but not happening yet, move to the place of the meeting.
-        if (mt !in gState.ongoingMeetings.values) {
+        if (gState.characters[name]!!.currentMeeting == mt) hasAttended = true
+        // Continue traveling if the meeting started before this attendee arrived.
+        if (gState.characters[name]!!.currentMeeting == null) {
             if (place != mt.place)
                 return MoveRoutine(mt.place)
-            else
-                return null //Wait until the meeting starts.
         }
         return null
     }
@@ -283,11 +282,9 @@ sealed class MeetingRoutine : Routine() {
     fun executeRequestInMeeting(name: String, place: String): GameAction? {
         gState.requests.values.firstOrNull {
             if (!it.isPendingFor(name)) return@firstOrNull false
-            val eta =
-                gState.places[it.action.tgtPlace]!!.shortestPathAndTimeTo(place, name)?.second
-                    ?: return@firstOrNull false
+            if (it.action.tgtPlace != place) return@firstOrNull false
             return@firstOrNull it.matchesExecutionTime(
-                gState.time + eta,
+                gState.time,
                 ReadOnly.constInt("CommandExecuteTolerance")
             ) && (it.issuedBy.isEmpty() /*System request must be executed regardless of mutualities.*/ || it.issuedBy.sumOf {
                 gState.getMutuality(
@@ -303,7 +300,7 @@ sealed class MeetingRoutine : Routine() {
                 actor = name,
                 detail = "meeting execution"
             )
-            request.action.copyRef(name, place).apply {
+            request.action.copyRef(name).apply {
                 injectParent(gState)
                 if (isValid()) {
                     RequestInstrumentation.record(
@@ -350,6 +347,7 @@ sealed class MeetingRoutine : Routine() {
             return true //The meeting has ended, so the routine should end.
         }
         val mt = gState.characters[name]!!.currentMeeting
+        if (mt == null && !hasAttended && name in meeting.scheduledCharacters) return false
         if (mt != meeting) {
             return true //The character has been transferred to another meeting.
         }

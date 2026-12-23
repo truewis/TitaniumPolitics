@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.core.NPCRoutines
 
 import com.titaniumPolitics.game.core.NonPlayerAgent
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.gameActions.AddInfo
 import com.titaniumPolitics.game.core.gameActions.EndMeeting
 import com.titaniumPolitics.game.core.gameActions.EndSpeech
@@ -65,8 +66,10 @@ class AddInfoToAgendaRoutine(val support: Boolean, val meetingName: String = "")
 
             //If there is no supporting information, end speech.
             failed()
-            val nextSpeaker = conf.currentCharacters.minus(name)
-                .maxByOrNull { gState.getMutuality(name, it) }
+            val nextSpeaker = (if (conf.type == Meeting.MeetingType.DIVISION_DAILY_CONFERENCE &&
+                conf.involvedParty?.let { gState.parties[it]?.leader } == name
+            ) leaderNextSpeaker(gState, conf, name) else conf.currentCharacters.minus(name)
+                .maxByOrNull { gState.getMutuality(name, it) })
                 ?: return EndMeeting(name, place)
             return EndSpeech(name, place, nextSpeaker, gState)
         }

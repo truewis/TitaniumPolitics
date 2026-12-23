@@ -66,7 +66,7 @@ data class Examine(
 
                 //Acquire apparatus information.
                 parent.places[tgtPlace]!!.apparatuses.forEach { entry ->
-                    entry.getInformation(sbjCharacter, tgtPlace, parent.time).also {
+                    entry.getInformation(sbjCharacter, tgtPlace, parent.time, tgtPlaceObj).also {
                         it.knownTo.add(sbjCharacter); parent.addInformation(it)
                     }
 
@@ -136,12 +136,6 @@ data class Examine(
         }
 
         when (what) {
-            InformationType.APPARATUS -> if (!reason(
-                    "engineer" in sbjCharObj.trait,
-                    "examine-engineer"
-                )
-            ) return false
-
             InformationType.HUMAN_RESOURCES -> if (!reason(
                     tgtPlaceObj.workplaceParty?.let { sbjCharacter == (it.overseer ?: true) }
                         ?: true, //If there is an overseer, I must be the overseer to examine HR.

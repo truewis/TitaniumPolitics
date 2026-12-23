@@ -43,7 +43,7 @@ class AttendPrivateMeetingRoutine(
         place: String,
         subroutines: List<Routine>
     ): IMeetingRoutine? {
-        if (meeting.currentSpeaker != name) return null
+        if (meeting.currentSpeaker != name || subroutines.isNotEmpty()) return null
         if (hasUnresolvedAgenda)
             return null //until my agenda is resolved, don't engage in other topics.
         supportProofOfWork(name)?.let { return it }
@@ -51,12 +51,12 @@ class AttendPrivateMeetingRoutine(
         //If there is a current agenda from someone I dislike, try to oppose it.
         meeting.currentAgenda?.apply {
             val relationToAuthor = gState.getMutNorm(name, this.author)
-            if (relationToAuthor > 0.1 || relationToAuthor < -0.1) {
+            if (author == name || relationToAuthor > 0.1 || relationToAuthor < -0.1) {
                 val agendaKey = this.hashCode()
                 if (tryAddInfoAgenda[agendaKey] != true) {
                     tryAddInfoAgenda[agendaKey] = true
                     return AddInfoToAgendaRoutine(
-                        support = relationToAuthor > 0.1,
+                        support = author == name || relationToAuthor > 0.1,
                         meetingName = gState.meetingName(meeting)
                     )
                 }

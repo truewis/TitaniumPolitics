@@ -4,27 +4,10 @@ import com.titaniumPolitics.game.core.Apparatus
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.Information
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.EngineeringProject
 import kotlinx.serialization.Serializable
 
-/**
- * An engineer constructs a new piece of transport infrastructure (a pipe, power line, railway, etc.)
- * at a corridor place.
- *
- * Prerequisites:
- * - The subject must have the "engineer" trait.
- * - The target place must be a corridor (name contains "corridor").
- * - The target place must have enough available cross-sectional space for the new apparatus.
- * - The target place (or its responsible division's stockpile) must hold enough resources
- *   equivalent to the level-3 (most expensive) repair cost of the apparatus being built.
- *
- * On execution:
- * - Resources are deducted from the target place.
- * - The apparatus is added at 100% durability.
- * - Duration is 12 hours (720 minutes, see ConstructionProjectDuration in consts.json).
- *
- * @param apparatusName  The name key from apparatus.json (e.g. "powerLineI", "liquidPipeII").
- * @param parameters     Per-instance parameters (e.g. "resourceFilter" = "water" for a water pipe).
- */
+/** Starts an unstaffed construction project at an existing workplace. */
 @Serializable
 data class ConstructionProject(
     override val sbjCharacter: String,
@@ -45,14 +28,13 @@ data class ConstructionProject(
 
     override fun execute() {
         val proto = protoApparatus()
-        val repairCost = proto.requiredResourcePerRepair.lastOrNull() ?: return
-        tgtPlaceObj.resources -= repairCost
+        val repairCost = proto.requiredResourcePerRepair.last()
 
         val newApp = Apparatus().apply {
             name = apparatusName
             durability = ReadOnly.const("DurabilityMax")
-            ID = "${apparatusName}_${tgtPlace}_${System.currentTimeMillis()}"
             this.parameters.putAll(this@ConstructionProject.parameters)
+            engineeringProject = EngineeringProject.create(true, sbjCharacter, repairCost, ReadOnly.const("DurabilityMax"))
         }
         tgtPlaceObj.apparatuses.add(newApp)
         super.execute()
@@ -60,11 +42,14 @@ data class ConstructionProject(
 
     override fun isValid(): Boolean {
         if (!reason(sbjCharObj.trait.contains("engineer"), "constructionProject-notEngineer")) return false
-        if (!reason(tgtPlace.contains("corridor"), "constructionProject-notCorridor")) return false
+        if (!reason(tgtPlaceObj.workplaceParty != null && !tgtPlaceObj.workers.isNullOrEmpty(), "engineering-noWorkplace")) return false
+        if (!reason(apparatusName in ReadOnly.appJson, "engineering-unknownApparatus")) return false
+        if (!reason(isSupportedApparatus(apparatusName), "engineering-connectionRequired")) return false
 
         val proto = protoApparatus()
 
         // Space check
+        if (!reason(proto.isTransportInfrastructure == tgtPlace.contains("corridor"), "constructionProject-wrongPlace")) return false
         val space = tgtPlaceObj.availableSpace
         if (!reason(
                 space == null || space >= proto.spaceConsumption,
@@ -72,9 +57,7 @@ data class ConstructionProject(
             )
         ) return false
 
-        // Resource check (level-3 repair cost)
-        val repairCost = proto.requiredResourcePerRepair.lastOrNull() ?: return true
-        return reason(tgtPlaceObj.resources.contains(repairCost), "constructionProject-noResources")
+        return reason(proto.requiredResourcePerRepair.isNotEmpty(), "engineering-noRecipe")
     }
 
     override fun isProofOfWork(info: Information): Boolean {
@@ -82,5 +65,10 @@ data class ConstructionProject(
             (info.action as ConstructionProject).let {
                 it.tgtPlace == this.tgtPlace && it.apparatusName == this.apparatusName
             })
+    }
+
+    companion object {
+        fun isSupportedApparatus(name: String): Boolean =
+            name !in Apparatus.MANWAY_NAMES && name != "elevator"
     }
 }

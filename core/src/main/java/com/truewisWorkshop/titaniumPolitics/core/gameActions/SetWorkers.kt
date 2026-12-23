@@ -30,22 +30,28 @@ data class SetWorkers(
     }
 
     override fun execute() {
-        parent.getApparatus(apparatusID).plannedWorker = workers
-        val current = agent.reliant
-        agent.reliant = workers
-        parent.idlePop += current - workers
-
+        val apparatus = parent.getApparatus(apparatusID)
+        val delta = workers - apparatus.plannedWorker
+        apparatus.plannedWorker = workers
+        agent.reliant += delta
+        parent.idlePop -= delta
+        super.execute()
     }
 
     override fun isValid(): Boolean {
         if (!reason(sbjCharacter == tgtPlaceObj.workplaceParty?.overseer, "setWorkers-notOverseer")) return false
-        if (parent.getApparatusPlace(apparatusID).name != tgtPlace) return false
-        if (parent.idlePop < workers - agent.reliant) return false
+        val apparatus = tgtPlaceObj.apparatuses.firstOrNull { it.ID == apparatusID }
+        if (!reason(apparatus != null, "engineering-unknownApparatus")) return false
+        apparatus!!
+        if (!reason(workers >= 0, "engineering-invalidWorkerCount")) return false
+        if (!reason(!tgtPlaceObj.workers.isNullOrEmpty(), "engineering-noWorkplace")) return false
+        if (!reason(parent.idlePop >= workers - apparatus.plannedWorker, "engineering-notEnoughWorkers")) return false
+        if (!reason(agent.reliant + workers - apparatus.plannedWorker >= 0, "engineering-invalidStaffing")) return false
 
         (parent.ongoingMeetings.filter { it.value.currentCharacters.contains(sbjCharacter) }
             .flatMap { it.value.currentCharacters }).toHashSet()
 
-        return parent.getApparatusPlace(apparatusID).manager == sbjCharacter
+        return true
     }
 
 

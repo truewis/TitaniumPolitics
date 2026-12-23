@@ -190,6 +190,14 @@ object PrivateMeetingAgendaSupportPlanner {
                     AgendaEvidenceNeed(requestAction.tgtPlace, InformationType.RESOURCES)
                 )
 
+                is ConstructionProject -> listOf(
+                    AgendaEvidenceNeed(requestAction.tgtPlace, InformationType.RESOURCES)
+                )
+
+                is SetWorkers -> listOf(
+                    AgendaEvidenceNeed(requestAction.tgtPlace, InformationType.APPARATUS)
+                )
+
                 else -> emptyList()
             }
         }
@@ -251,7 +259,7 @@ object PrivateMeetingAgendaSupportPlanner {
             )
 
             InformationType.APPARATUS -> place.apparatuses.map {
-                it.getInformation(characterName, place.name, state.time)
+                it.getInformation(characterName, place.name, state.time, place)
             }
 
             else -> emptyList()

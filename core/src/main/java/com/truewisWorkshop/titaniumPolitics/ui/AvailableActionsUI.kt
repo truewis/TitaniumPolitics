@@ -14,6 +14,7 @@ import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.gameActions.*
 import com.titaniumPolitics.game.ui.actions.AddInfoUI
 import com.titaniumPolitics.game.ui.actions.EndSpeechUI
+import com.titaniumPolitics.game.ui.actions.EngineeringActionUI
 import com.titaniumPolitics.game.ui.actions.ExamineUI
 import com.titaniumPolitics.game.ui.actions.HireManagerUI
 import com.titaniumPolitics.game.ui.actions.NewAgendaUI
@@ -402,7 +403,18 @@ class AvailableActionsUI(var gameState: GameState) : Table(defaultSkin), KTable 
                                         if (!this@button.isChecked) return
                                         val repUI = RepairUI(gameState, actionCallback)
                                         setActionSheet(repUI)
-                                        repUI.refresh(gameState)
+                                        repUI.refresh()
+                                    }
+                                })
+                            }
+
+                            "ConstructionProject" -> {
+                                this@button.addListener(object : ChangeListener() {
+                                    override fun changed(event: ChangeEvent, actor: Actor) {
+                                        if (!this@button.isChecked) return
+                                        val sheet = EngineeringActionUI(gameState, true, actionCallback)
+                                        setActionSheet(sheet)
+                                        sheet.refresh()
                                     }
                                 })
                             }
@@ -721,21 +733,12 @@ class AvailableActionsUI(var gameState: GameState) : Table(defaultSkin), KTable 
                             }
 
                             "SetWorkers" -> {
-                                val action = SetWorkers(
-                                    gameState.playerName,
-                                    gameState.player.place.name,
-                                    0,
-                                    gameState.player.place.apparatuses.first().ID
-                                )
-                                action.injectParent(gameState); if (checkValidity && !action.isValid()) {
-                                    this@button.isDisabled = true
-                                    tooltip.displayInvalidReason(action.invalidReason)
-                                }
-
                                 this@button.addListener(object : ChangeListener() {
                                     override fun changed(event: ChangeEvent, actor: Actor) {
                                         if (!this@button.isChecked) return
-                                        actionCallback(action)
+                                        val sheet = EngineeringActionUI(gameState, false, actionCallback)
+                                        setActionSheet(sheet)
+                                        sheet.refresh()
                                     }
                                 })
                             }

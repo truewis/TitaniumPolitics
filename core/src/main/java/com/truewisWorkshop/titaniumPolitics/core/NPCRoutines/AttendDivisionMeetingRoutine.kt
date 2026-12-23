@@ -39,18 +39,21 @@ class AttendDivisionMeetingRoutine(override val meetingName: String) : MeetingRo
             }
         }
 
-        val bossRequestAgenda = meeting.currentAgenda?.takeIf {
+        val requestAgenda = meeting.currentAgenda?.takeIf {
             it.type == AgendaType.REQUEST &&
-                it.author == party.leader &&
+                it.author != name &&
                 it.attachedRequest?.action !is Salary
         }
-        if (meeting.currentSpeaker == name && bossRequestAgenda != null) {
-            val relationship = gState.getMutNorm(name, party.leader!!)
+        if (meeting.currentSpeaker == name && requestAgenda != null) {
+            val relationship = gState.getMutNorm(name, requestAgenda.author)
             val agendaKey =
-                "${meeting.ID}:${meeting.agendas.indexOf(bossRequestAgenda)}:${bossRequestAgenda.author}"
-            if (kotlin.math.abs(relationship) > 0.1 && triedRequestResponses.add(agendaKey)) {
+                "${meeting.ID}:${meeting.agendas.indexOf(requestAgenda)}:${requestAgenda.author}"
+            if ((relationship < AgendaSupportPlanner.LEADER_DISLIKE_THRESHOLD ||
+                    requestAgenda.author == party.leader) &&
+                triedRequestResponses.add(agendaKey)
+            ) {
                 return AddInfoToAgendaRoutine(
-                    support = relationship > 0.1,
+                    support = relationship >= AgendaSupportPlanner.LEADER_DISLIKE_THRESHOLD,
                     meetingName = gState.meetingName(meeting)
                 )
             }

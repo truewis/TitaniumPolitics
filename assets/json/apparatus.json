@@ -1581,12 +1581,12 @@
     "requiredResourcePerRepair": [
       {
         "_resources": {
-          "components": 1.0
+          "component": 1.0
         }
       },
       {
         "_resources": {
-          "components": 2.0
+          "component": 2.0
         }
       },
       {

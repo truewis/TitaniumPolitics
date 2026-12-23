@@ -259,7 +259,9 @@ data class MeetingAgenda(
             "AddInfoEffectivityTooltipUI-PartyRelationship"
         else "AddInfoEffectivityTooltipUI-PartyPerformance"
         AgendaType.FIRE_MANAGER -> "AddInfoEffectivityTooltipUI-ManagerPerformance"
-        AgendaType.REQUEST -> requestExplanationKey()
+        AgendaType.REQUEST -> if (attachedRequest?.let { competingRequest(parent, it, info) } != null)
+            "AddInfoEffectivityTooltipUI-RequestBusy"
+        else requestExplanationKey()
         AgendaType.PROMISE -> {
             val pastPromise = info.action as? NewAgenda
             if (pastPromise?.agenda?.type == AgendaType.PROMISE &&
@@ -283,6 +285,7 @@ data class MeetingAgenda(
         is OfficialResourceTransfer, is UnofficialResourceTransfer ->
             "AddInfoEffectivityTooltipUI-RequestTransfer"
         is Repair -> "AddInfoEffectivityTooltipUI-RequestRepair"
+        is ConstructionProject -> "AddInfoEffectivityTooltipUI-RequestConstruction"
         is SetWorkers -> "AddInfoEffectivityTooltipUI-RequestWorkers"
         is Salary -> "AddInfoEffectivityTooltipUI-RequestSalary"
         is InvestigateAccidentScene, is ClearAccidentScene ->
@@ -333,7 +336,8 @@ data class MeetingAgenda(
         val signal = requestEvidenceSignal(parent, meeting, request, info)
         if (signal == 0.0) return Pair(0.0, "")
         val scale = if (signal > 0) speaker.stats.eScale else speaker.stats.pScale
-        return Pair(10.0 * signal * scale, "Request")
+        val reason = if (competingRequest(parent, request, info) != null) "RequestBusy" else "Request"
+        return Pair(10.0 * signal * scale, reason)
     }
 
     private fun promiseEffectivity(
@@ -379,6 +383,7 @@ data class MeetingAgenda(
         info: Information
     ): Double {
         val action = request.action
+        if (competingRequest(parent, request, info) != null) return -1.0
         if (info.type == InformationType.ACTION &&
             action.isProofOfWork(info) &&
             requestTimeMatches(request, info)
@@ -402,6 +407,8 @@ data class MeetingAgenda(
             }
 
             is Repair -> repairEvidenceSignal(parent, action, info)
+
+            is ConstructionProject -> constructionEvidenceSignal(action, info)
 
             is SetWorkers -> {
                 if (info.type != InformationType.APPARATUS ||
@@ -430,6 +437,17 @@ data class MeetingAgenda(
 
             else -> 0.0
         }
+    }
+
+    private fun competingRequest(parent: GameState, request: Request, info: Information): Request? {
+        if (info.type != InformationType.ACTION) return null
+        val proposal = info.action as? NewAgenda ?: return null
+        if (proposal.agenda.type !in setOf(AgendaType.REQUEST, AgendaType.PROMISE)) return null
+        val proposed = proposal.agenda.attachedRequest ?: return null
+        if (proposed.name.isEmpty() || proposed.name == request.name) return null
+        val registered = parent.requests[proposed.name] ?: return null
+        if (registered.completed || registered.issuedTo.intersect(request.issuedTo).isEmpty()) return null
+        return registered
     }
 
     private fun transferEvidenceSignal(
@@ -469,10 +487,26 @@ data class MeetingAgenda(
             val apparatus = parent.places[action.tgtPlace]?.apparatuses
                 ?.find { it.ID == action.apparatusID } ?: return 0.0
             val repairLevel = Repair.checkRepairLevel(apparatus).first
-            val required = apparatus.requiredResourcePerRepair[repairLevel]
+            val materials = apparatus.requiredResourcePerRepair.getOrNull(repairLevel) ?: return 0.0
+            val project = EngineeringProject.create(
+                false, action.sbjCharacter, materials,
+                Repair.checkRepairLevel(apparatus).second
+            )
+            val required = project.materials * (project.idealWorkers.toDouble() / project.requiredManHours)
             return if (info.resources.contains(required)) 1.0 else -1.0
         }
         return 0.0
+    }
+
+    private fun constructionEvidenceSignal(action: ConstructionProject, info: Information): Double {
+        if (info.type != InformationType.RESOURCES || info.tgtPlace != action.tgtPlace ||
+            action.apparatusName !in ReadOnly.appJson
+        ) return 0.0
+        val apparatus = Apparatus().apply { name = action.apparatusName }
+        val materials = apparatus.requiredResourcePerRepair.lastOrNull() ?: return 0.0
+        val project = EngineeringProject.create(true, action.sbjCharacter, materials, ReadOnly.const("DurabilityMax"))
+        val required = project.materials * (project.idealWorkers.toDouble() / project.requiredManHours)
+        return if (info.resources.contains(required)) 1.0 else -1.0
     }
 
     private fun salaryEvidenceSignal(

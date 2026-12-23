@@ -1246,15 +1246,15 @@ class GameEngine(val gameState: GameState) {
                 actions.add("JoinMeeting")
             }
             if (!place.contains("home")) {
-                if (character in gameState.parties["infrastructure"]!!.members && gameState.characters[character]!!.trait.contains(
+                if (gameState.characters[character]!!.trait.contains(
                         "engineer"
                     ) && /*If there is an apparatus in this place*/
                     placeObj.apparatuses.isNotEmpty()
                 )
                     actions.add("Repair") //Infrastructure party members can repair the place.
-                if (character in gameState.parties["infrastructure"]!!.members && gameState.characters[character]!!.trait.contains(
+                if (gameState.characters[character]!!.trait.contains(
                         "engineer"
-                    ) && place.contains("corridor")
+                    ) && placeObj.workplaceParty != null
                 )
                     actions.add("ConstructionProject") //Engineers can build new transport infrastructure in corridors.
                 if (character in gameState.parties["safety"]!!.members && gameState.characters[character]!!.trait.contains(

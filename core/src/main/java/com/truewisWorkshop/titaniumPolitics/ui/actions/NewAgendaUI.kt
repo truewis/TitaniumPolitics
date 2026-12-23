@@ -387,6 +387,7 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
             "Salary" to "Management",
             "SetWorkers" to "Management",
             "SetWorkHours" to "Management",
+            "ConstructionProject" to "ConstructionProject",
             "InvestigateAccidentScene" to "InvestigateAccident",
             "ClearAccidentScene" to "InvestigateAccident",
         )
@@ -395,6 +396,7 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
             "UnofficialResourceTransfer",
             "OfficialResourceTransfer",
             "Repair",
+            "ConstructionProject",
             "Salary",
             "SetWorkers",
             "SetWorkHours",
