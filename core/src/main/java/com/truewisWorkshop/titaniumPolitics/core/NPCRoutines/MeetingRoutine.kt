@@ -211,7 +211,7 @@ sealed class MeetingRoutine : Routine() {
 
                 //Pick resources from the best issuer until the total value of the requests is met.
                 val resourcesToTransfer = gState.characters[bestIssuer]!!.resources
-                    .keys.filter { char.itemValue(it) > 0 }
+                    .keys.filter { it != "energy" && char.itemValue(it) > 0 }
 
                 // Sort the resource keys by my relative demand.
                 val sortedResources = resourcesToTransfer.sortedByDescending { char.itemValueModifier(it) }

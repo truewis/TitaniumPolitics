@@ -94,7 +94,7 @@ class ResourceTransferUI(
         this.mode = mode
         this.modeLabel.setText("Transaction: $mode")
         placeButton.isVisible = mode != "private"
-        dataTable.current = current
+        dataTable.current = current.filter { (resource, _) -> resource != "energy" }
         dataTable.callback = { resourceName, amount ->
             resourceSelectTable.refresh(
                 current[resourceName],
@@ -175,7 +175,7 @@ class ResourceTransferUI(
         val srcPlace = sbjCharObj.place.name
         // Pick the primary resource for route lookup (largest amount, or first in map).
         val primaryRes = target.keys.maxByOrNull { target[it] ?: 0.0 }
-            ?: gameState.places[tgtPlace]?.resources?.keys?.firstOrNull()
+            ?: gameState.places[tgtPlace]?.resources?.keys?.firstOrNull { it != "energy" }
             ?: return
 
         fun addLabel(text: String, scale: Float = 0.35f, color: Color = Color.DARK_GRAY) {

@@ -32,6 +32,7 @@ class StealRoutine(
     }
 
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
+        if (stealResource == "energy") return failed()
         if (triedPlaces.size > 5) {
             // Tried too many times.
             return failed()
@@ -47,6 +48,10 @@ class StealRoutine(
     }
 
     override fun execute(name: String, place: String): GameAction {
+        if (stealResource == "energy") {
+            failed()
+            return Wait(name, place)
+        }
         val placeObj = gState.places[place]!!
         if (placeObj.resources[stealResource] < stealAmount) {
             //Not enough resource to steal.

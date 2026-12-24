@@ -24,6 +24,14 @@ run {
   workingDir = rootProject.file('assets').path
 }
 
+tasks.register('runTenDays', JavaExec) {
+  group = 'verification'
+  description = 'Runs the ten-day headless simulation with a save and reload after day two.'
+  classpath = sourceSets.main.runtimeClasspath
+  mainClass.set('com.truewisWorkshop.titaniumPolitics.headless.TenDayHeadlessLauncher')
+  workingDir = rootProject.file('assets')
+}
+
 jar {
   archiveBaseName.set(appName)
   duplicatesStrategy(DuplicatesStrategy.EXCLUDE)

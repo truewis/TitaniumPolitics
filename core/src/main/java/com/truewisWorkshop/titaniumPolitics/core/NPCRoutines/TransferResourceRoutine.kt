@@ -13,7 +13,7 @@ class TransferResourceRoutine(
     var dest: String
 ) : Routine() {
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
-
+        if (resources.keys.none { it != "energy" && resources[it] > 1e-6 }) return failed()
         if (place != source) {
             if (subroutines.none { it is MoveRoutine })
                 return MoveRoutine(source)
@@ -29,6 +29,7 @@ class TransferResourceRoutine(
                 TreasurerSupplyPlanner.delivery(gState, name, sourcePlace, destination, sourcePlace.resources) else null
             val actual = Resources()
             delivery?.resources?.forEach { (key, available) ->
+                if (key == "energy") return@forEach
                 val amount = minOf(available, resources[key])
                 if (amount > 1e-6) actual[key] = amount
             }

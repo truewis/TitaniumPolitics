@@ -33,7 +33,11 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-class TestEntryClass : ApplicationAdapter() {
+class TestEntryClass @JvmOverloads constructor(private val simulationDays: Int = 5) : ApplicationAdapter() {
+
+    init {
+        require(simulationDays >= 2) { "Headless simulation must run for at least two days." }
+    }
 
     private data class MeetingProgress(
         var informationAdditions: Int = 0,
@@ -56,7 +60,8 @@ class TestEntryClass : ApplicationAdapter() {
 
     lateinit var gState: GameState
     val directory = File(
-        "../saves/runs/data" + Calendar.getInstance().time.toString("YYYYMMdd_HHmmss")
+        "../saves/runs/" + (if (simulationDays == 5) "data" else "data${simulationDays}days_") +
+            Calendar.getInstance().time.toString("YYYYMMdd_HHmmss")
     ).path
     private val meetingProgress = hashMapOf<String, MeetingProgress>()
     private val completedMeetings = arrayListOf<CompletedMeeting>()
@@ -64,7 +69,7 @@ class TestEntryClass : ApplicationAdapter() {
     private val adHominemByMeetingType = hashMapOf<Meeting.MeetingType, AdHominemCounts>()
 
     override fun create() {
-        runFor2Days()
+        runSimulation()
     }
 
     private fun Date.toString(format: String, locale: Locale = Locale.getDefault()): String {
@@ -72,7 +77,7 @@ class TestEntryClass : ApplicationAdapter() {
         return formatter.format(this)
     }
 
-    fun runFor2Days() {
+    private fun runSimulation() {
         println("Working Directory = " + System.getProperty("user.dir"))
         check(File(directory).mkdirs() || File(directory).isDirectory) {
             "Could not create headless run directory: ${File(directory).absolutePath}"
@@ -116,15 +121,16 @@ class TestEntryClass : ApplicationAdapter() {
         }
         val engine2 = GameEngine(gState)
         observeMeetingOutcomes(gState)
-        val secondPhaseElapsed = engine2.runUntil(5)
+        val secondPhaseElapsed = engine2.runUntil(simulationDays)
         if (ENABLE_HEADLESS_PERFORMANCE_PROFILING) {
-            engine2.printInferenceDecisionTimingReport("days-2-to-5", secondPhaseElapsed)
+            engine2.printInferenceDecisionTimingReport("days-2-to-$simulationDays", secondPhaseElapsed)
         }
         reportMeetingOutcomes()
         reportAdHominemMetrics()
         RequestInstrumentation.writeReport(File(gState.workingDirectory))
         DowntimeTalkInstrumentation.writeReport(File(gState.workingDirectory))
         PrivateMeetingAgendaPlannerInstrumentation.writeReport(File(gState.workingDirectory))
+        println("HEADLESS_COMPLETE days=$simulationDays time=${gState.time} directory=${File(directory).absolutePath}")
         Gdx.app.exit()
     }
 

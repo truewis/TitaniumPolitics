@@ -15,12 +15,14 @@ import com.titaniumPolitics.game.core.NPCRoutines.ProjectStaffingRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.StartConstructionRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.TransferResourceRoutine
 import com.titaniumPolitics.game.core.NPCRoutines.TreasurerSupplyPlanner
+import com.titaniumPolitics.game.core.NPCRoutines.transferableResourceShortage
 import com.titaniumPolitics.game.core.NPCRoutines.WorkRoutine
 import com.titaniumPolitics.game.core.gameActions.*
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -64,6 +66,55 @@ class MeetingAgendaEffectivityTest {
             }
         }
         return Triple(source, destination, treasurer)
+    }
+
+    @Test
+    fun characterTransfersRejectEnergyWithoutRejectingOtherResources() = withInitializedGameState { state ->
+        val (source, destination, treasurer) = prepareTreasurerSupply(state)
+        source.resources["energy"] = 100.0
+        treasurer.resources["energy"] = 100.0
+        val mixed = Resources("energy" to 10.0, "electronics" to 1.0)
+        val official = OfficialResourceTransfer(treasurer.name, source.name, destination.name, mixed, state)
+        assertFalse(official.isValid())
+        assertEquals(ReadOnly.prop("resourceTransfer-energyDistributed"), official.invalidReason)
+        val unofficial = UnofficialResourceTransfer(treasurer.name, source.name, destination.name, false, mixed, state)
+        assertFalse(unofficial.isValid())
+        assertEquals(ReadOnly.prop("resourceTransfer-energyDistributed"), unofficial.invalidReason)
+        assertFalse(UnofficialResourceTransfer(treasurer.name, source.name, destination.name, true, mixed, state).isValid())
+        assertTrue(OfficialResourceTransfer(
+            treasurer.name, source.name, destination.name, Resources("energy" to 0.0, "electronics" to 1.0), state
+        ).isValid())
+        assertTrue(UnofficialResourceTransfer(
+            treasurer.name, source.name, destination.name, false, Resources("electronics" to 1.0), state
+        ).isValid())
+    }
+
+    @Test
+    fun supplyRoutinesExcludeEnergyAndStillIdentifyOtherShortages() = withInitializedGameState { state ->
+        val (source, destination, treasurer) = prepareTreasurerSupply(state)
+        source.resources["energy"] = 1e12
+        destination.resources["energy"] = 0.0
+        destination.resources["ration"] = 10000.0
+        destination.resources["water"] = 10000.0
+        destination.apparatuses.first().engineeringProject!!.materials["energy"] = 480.0
+        val project = destination.apparatuses.first()
+        project.currentWorker = 1
+        assertEquals("electronics", transferableResourceShortage(destination, project))
+        val delivery = TreasurerSupplyPlanner.delivery(state, treasurer.name, source, destination, source.resources)!!
+        assertEquals(10.0, delivery.resources["electronics"], 1e-8)
+        assertEquals(0.0, delivery.resources["energy"], 1e-8)
+        val stale = TransferResourceRoutine(Resources("energy" to 100.0, "electronics" to 10.0), source.name, destination.name)
+            .apply { injectParent(state) }
+        val action = stale.execute(treasurer.name, source.name) as OfficialResourceTransfer
+        assertEquals(0.0, action.resources["energy"], 1e-8)
+        assertEquals(10.0, action.resources["electronics"], 1e-8)
+        assertTrue(action.isValid())
+        destination.resources["electronics"] = 100.0
+        assertNull(TreasurerSupplyPlanner.delivery(state, treasurer.name, source, destination, source.resources))
+        val energyOnly = TransferResourceRoutine(Resources("energy" to 10.0), source.name, destination.name)
+            .apply { injectParent(state) }
+        assertNull(energyOnly.newRoutineCondition(treasurer.name, destination.name, emptyList()))
+        assertTrue(energyOnly.failed)
     }
 
     @Test
@@ -551,7 +602,8 @@ class MeetingAgendaEffectivityTest {
         state.addScheduledMeeting(meeting)
         fun nextWork() = WorkRoutine(place.name).apply { injectParent(state) }
             .newRoutineCondition(leader.name, place.name, emptyList())
-        assertTrue(nextWork() is RepairApparatusRoutine)
+        val initialWork = nextWork()
+        assertTrue(initialWork is RepairApparatusRoutine, "Expected repair, got $initialWork at ${place.name}")
         meeting.time = state.time + 3 * ReadOnly.IDTH
         assertTrue(nextWork() is CollectAgendaEvidenceRoutine)
         state.addInformation(
@@ -729,6 +781,77 @@ class MeetingAgendaEffectivityTest {
         apparatus.workHourly(place)
         assertTrue(apparatus.engineeringProject!!.completedManHours > 0.0)
         assertTrue(place.resources["structure"] < 100.0)
+    }
+
+    @Test
+    fun separateOverseerStaffsMaterialStarvedProjectAndCreatesSupplyDemand() = withInitializedGameState { state ->
+        val (source, destination, treasurer) = prepareTreasurerSupply(state)
+        val overseer = state.characters[destination.workplaceParty!!.overseer]!!
+        assertTrue(overseer.name != destination.manager)
+        overseer.type = Character.Type.EMPLOYEE
+        overseer.forceMoveToPlace(destination.name)
+        overseer.health = 100.0
+        overseer.hunger = 0.0
+        overseer.thirst = 0.0
+        overseer.reliant = 0
+        state.time = destination.workHours.first * ReadOnly.IDTH + 61
+        val project = destination.apparatuses.first()
+        project.plannedWorker = 0
+        destination.resources["electronics"] = 0.0
+        state.idlePop = 1
+        assertNull(TreasurerSupplyPlanner.delivery(state, treasurer.name, source, destination, source.resources))
+
+        val work = WorkRoutine(destination.name).apply { injectParent(state) }
+        val staffing = work.newRoutineCondition(overseer.name, destination.name, emptyList()) as ProjectStaffingRoutine
+        staffing.injectParent(state)
+        val action = staffing.execute(overseer.name, destination.name) as SetWorkers
+        assertEquals(project.ID, action.apparatusID)
+        assertEquals(project.idealWorker, action.workers)
+        assertTrue(action.isValid())
+        action.execute()
+        assertEquals(project.idealWorker, project.plannedWorker)
+        project.currentWorker = project.plannedWorker
+        project.workHourly(destination)
+        assertEquals(0.0, project.engineeringProject!!.completedManHours)
+        val delivery = TreasurerSupplyPlanner.delivery(state, treasurer.name, source, destination, source.resources)!!
+        assertEquals(10.0, delivery.resources["electronics"], 1e-8)
+    }
+
+    @Test
+    fun overseerReassignsWorkersWhenNoneAreIdle() = withInitializedGameState { state ->
+        val (_, destination, _) = prepareTreasurerSupply(state)
+        val overseer = state.characters[destination.workplaceParty!!.overseer]!!
+        overseer.type = Character.Type.EMPLOYEE
+        overseer.forceMoveToPlace(destination.name)
+        overseer.health = 100.0
+        overseer.hunger = 0.0
+        overseer.thirst = 0.0
+        overseer.reliant = 0
+        state.time = destination.workHours.first * ReadOnly.IDTH + 61
+        val project = destination.apparatuses.first()
+        val donor = destination.apparatuses.first { it !== project }
+        project.plannedWorker = 0
+        donor.plannedWorker = 1
+        destination.workers!!.first().reliant = 1
+        state.idlePop = 0
+        destination.resources["electronics"] = 0.0
+        val work = WorkRoutine(destination.name).apply { injectParent(state) }
+
+        fun staffNext(): SetWorkers {
+            val routine = work.newRoutineCondition(overseer.name, destination.name, emptyList()) as ProjectStaffingRoutine
+            routine.injectParent(state)
+            return routine.execute(overseer.name, destination.name) as SetWorkers
+        }
+        val release = staffNext()
+        assertEquals(donor.ID, release.apparatusID)
+        release.execute()
+        assertEquals(1, state.idlePop)
+        state.time += 61
+        val assign = staffNext()
+        assertEquals(project.ID, assign.apparatusID)
+        assign.execute()
+        assertEquals(project.idealWorker, project.plannedWorker)
+        assertEquals(0, state.idlePop)
     }
 
     @Test

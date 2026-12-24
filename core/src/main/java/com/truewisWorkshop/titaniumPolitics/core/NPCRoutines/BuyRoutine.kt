@@ -15,6 +15,7 @@ import kotlinx.serialization.Serializable
 class BuyRoutine(val buyResource: String, val buyAmount: Double) : Routine() {
     lateinit var tradeCharacter: String
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
+        if (buyResource == "energy") return failed()
         //Try to trade for resources
         //Select a character to trade with, based on the information known to the character.
 

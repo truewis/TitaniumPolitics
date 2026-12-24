@@ -44,7 +44,7 @@ class AttendCabinetMeetingRoutine(override val meetingName: String) : MeetingRou
             //If there is a place in my division with a resource that is short of, and if there is other division with the resource, request the resource from that division.
             gState.places.values.forEach { place1 -> //TODO: right now, supply resource to any place regardless of the division. In the future, agents will not supply resources to hostile divisions.
                 place1.apparatuses.forEach { apparatus ->
-                    val res = place1.resourceShortOfHourly(apparatus) //Type of resource that is short of.
+                    val res = transferableResourceShortage(place1, apparatus) //Type of resource that is short of.
                     if (res != null)
                     //if there is a place within my division with the resource, skip.
                     {

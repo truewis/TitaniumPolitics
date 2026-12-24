@@ -287,7 +287,7 @@ class WorkRoutine(var workplace: String) : Routine() {
             if (subroutines.none { it is BuyRoutine || it is StealRoutine }) {
                 val action = req.action as UnofficialResourceTransfer
                 action.resources.toHashMap().entries.firstOrNull { entry ->
-                    character.resources[entry.key] < entry.value
+                    entry.key != "energy" && character.resources[entry.key] < entry.value
                 }?.let { entry ->
                     val isThief = "thief" in character.trait
                     val routineTypeName =
@@ -445,8 +445,7 @@ class WorkRoutine(var workplace: String) : Routine() {
         }
 
         if (gState.time - projectStaffingTimer > 60 && subroutines.none { it is ProjectStaffingRoutine }) {
-            managedPlaces.forEach { managed ->
-                if (managed.workplaceParty?.overseer != name) return@forEach
+            listOfNotNull(gState.places[workplace]).filter { it.workplaceParty?.overseer == name }.forEach { managed ->
                 val staffing = projectStaffingAction(gState, name, managed) ?: return@forEach
                 if (gState.places[place]!!.shortestPathAndTimeTo(managed.name, name) == null) return@forEach
                 candidates += Pair({
@@ -464,9 +463,9 @@ class WorkRoutine(var workplace: String) : Routine() {
                 place1.apparatuses.forEach { apparatus ->
                     val res = if (apparatus.engineeringProject != null) {
                         apparatus.hourlyOperationResource.keys.firstOrNull {
-                            place1.resources[it] < apparatus.hourlyOperationResource[it] * ReadOnly.S_PER_HR
+                            it != "energy" && place1.resources[it] < apparatus.hourlyOperationResource[it] * ReadOnly.S_PER_HR
                         }
-                    } else place1.resourceShortOfHourly(apparatus)
+                    } else transferableResourceShortage(place1, apparatus)
                     if (res == null) return@forEach
                     val resplace = gState.places.values.filter {
                         it.name != place1.name && it.workplaceParty?.treasurer != null &&

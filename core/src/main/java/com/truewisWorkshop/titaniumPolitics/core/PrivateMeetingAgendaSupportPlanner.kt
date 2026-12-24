@@ -291,6 +291,7 @@ object PrivateMeetingAgendaSupportPlanner {
         var best: Triple<Double, String, MeetingAgenda>? = null
         character.division?.divisionPlaces?.forEach { destination ->
             resourceRunways(destination, horizonHours).forEach runwayLoop@{ runway ->
+                if (runway.resource == "energy") return@runwayLoop
                 val source = state.places.values
                     .filter {
                         it.manager != null &&
@@ -503,7 +504,7 @@ object PrivateMeetingAgendaSupportPlanner {
         val buyer = state.characters[buyerName] ?: return emptyList()
         val tradeNeeds = linkedMapOf<String, Double>()
         fun addTradeNeed(resource: String, amount: Double) {
-            if (amount > 0.0) tradeNeeds[resource] = max(tradeNeeds[resource] ?: 0.0, amount)
+            if (resource != "energy" && amount > 0.0) tradeNeeds[resource] = max(tradeNeeds[resource] ?: 0.0, amount)
         }
 
         state.requests.values.filter { request ->

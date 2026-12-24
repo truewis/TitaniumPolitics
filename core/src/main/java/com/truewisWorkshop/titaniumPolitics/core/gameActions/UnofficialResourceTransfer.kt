@@ -69,6 +69,7 @@ data class UnofficialResourceTransfer(
     }
 
     override fun isValid(): Boolean {
+        if (!reason(resources["energy"] == 0.0, "resourceTransfer-energyDistributed")) return false
         if (!reason(
                 sbjCharacter == tgtPlaceObj.workplaceParty?.treasurer || null == tgtPlaceObj.workplaceParty?.treasurer || fromHome,
                 "officialResourceTransfer-notTreasurer"
