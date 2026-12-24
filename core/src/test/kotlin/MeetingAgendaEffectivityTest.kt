@@ -34,6 +34,281 @@ import java.util.Locale
 import java.util.Properties
 
 class MeetingAgendaEffectivityTest {
+    @Test
+    fun generatedMineCargoNetworkConnectsShaftsWithoutWorkers() = withInitializedGameState { state ->
+        val mines = state.places.keys.filter {
+            it.startsWith("mineVertical") || it.startsWith("mineHorizontal") || it.startsWith("excavationShaft")
+        }.sorted()
+        assertTrue(mines.size > 1)
+        val origin = mines.first()
+        mines.drop(1).forEach { destination ->
+            val route = state.findOptimalTransportRoute(origin, destination, "ration")
+            assertTrue(route != null && route.bottleneckThroughput > 0.0, "No cargo route to $destination")
+        }
+        val cargo = state.places.values.flatMap { it.apparatuses }.filter {
+            it.parameters["autonomousCargo"] == "true"
+        }
+        assertTrue(cargo.isNotEmpty())
+        cargo.forEach {
+            it.currentWorker = 0
+            assertEquals(it.baseThroughput, it.actualThroughput, 1e-8)
+            assertFalse(it.canCarryResource("water"))
+            assertFalse(it.canCarryResource("energy"))
+        }
+        val generatedPipe = state.places.values.flatMap { it.apparatuses }
+            .first { it.transportType == "liquidPipe" && it.parameters["autonomousTransport"] == "true" }
+        generatedPipe.temperature = 100.0
+        assertEquals(generatedPipe.baseThroughput, generatedPipe.actualThroughput, 1e-8)
+        generatedPipe.durability = 0.0
+        assertEquals(0.0, generatedPipe.actualThroughput, 1e-8)
+    }
+
+    @Test
+    fun transportRouteMaximizesBottleneckInsteadOfMinimizingHopCost() = withInitializedGameState { state ->
+        fun place(name: String, pipe: String? = null): Place = Place().also { place ->
+            state.places[name] = place
+            place.injectParent(state)
+            if (pipe != null) place.apparatuses.add(Apparatus().apply {
+                this.name = pipe
+                durability = 100.0
+                parameters["resourceFilter"] = "oxygen"
+            })
+        }
+        val source = place("routeTestSource")
+        val slow = place("routeTestSlow", "gasPipeII")
+        val fast = (1..5).map { place("routeTestFast$it", "gasPipeIII") }
+        val destination = place("routeTestDestination", "gasPipeIII")
+        source.connectedPlaces.addAll(listOf(slow.name, fast.first().name))
+        slow.connectedPlaces.add(destination.name)
+        fast.zipWithNext().forEach { (from, to) -> from.connectedPlaces.add(to.name) }
+        fast.last().connectedPlaces.add(destination.name)
+
+        val route = state.findOptimalTransportRoute(source.name, destination.name, "oxygen")!!
+        assertEquals(80.0, route.bottleneckThroughput, 1e-8)
+        assertEquals(fast.map { it.name } + destination.name, route.segments.map { it.toPlace })
+        fast.first().apparatuses.first().durability = 0.0
+        assertEquals(20.0, state.findOptimalTransportRoute(source.name, destination.name, "oxygen")!!.bottleneckThroughput, 1e-8)
+    }
+
+    @Test
+    fun steamAndLiquidWaterUseDifferentAtmospheresAndTransport() = withInitializedGameState { state ->
+        assertTrue("steam" in ReadOnly.gasJson.keys)
+        assertFalse("water" in ReadOnly.gasJson.keys)
+        val liquidPipe = Apparatus().apply { name = "liquidPipeI"; durability = 100.0 }
+        val gasPipe = Apparatus().apply { name = "gasPipeI"; durability = 100.0 }
+        val railway = Apparatus().apply { name = "railway"; durability = 100.0 }
+        assertTrue(liquidPipe.canCarryResource("water"))
+        assertFalse(liquidPipe.canCarryResource("steam"))
+        assertTrue(gasPipe.canCarryResource("steam"))
+        assertFalse(gasPipe.canCarryResource("water"))
+        assertFalse(railway.canCarryResource("water"))
+        assertFalse(railway.canCarryResource("steam"))
+
+        val character = state.player
+        val place = character.place
+        val initialSteam = place.gasResources["steam"]
+        val initialWaterGas = place.gasResources["water"]
+        character.resources["ration"] = 100.0
+        character.resources["water"] = 100.0
+        val action = Eat(character.name, place.name, state)
+        action.execute()
+        assertEquals(initialSteam + 1.68 * action.amount, place.gasResources["steam"], 1e-8)
+        assertEquals(initialWaterGas, place.gasResources["water"], 1e-8)
+        assertTrue(place.gasPressure("steam").isFinite())
+    }
+
+    @Test
+    fun condenserAndCorpseRecyclingUseSteamButLiquidProductionRemainsWater() = withInitializedGameState { state ->
+        val condenser = Apparatus().apply { name = "waterRecycle"; durability = 100.0 }
+        val corpseRecycler = Apparatus().apply { name = "corpseRecycle"; durability = 100.0; currentWorker = 5 }
+        assertTrue(condenser.currentAbsorption["steam"] > 0.0)
+        assertEquals(0.0, condenser.currentAbsorption["water"], 1e-8)
+        assertTrue(condenser.currentProduction["water"] > 0.0)
+        assertTrue(corpseRecycler.currentAbsorption["steam"] < 0.0)
+        assertEquals(0.0, corpseRecycler.currentAbsorption["water"], 1e-8)
+
+        val place = state.places["recycleFacilityEast"]!!
+        place.temperature = 300.0
+        place.resources["water"] = 0.0
+        place.gasResources["steam"] = 100.0
+        condenser.workHourly(place)
+        assertEquals(82.0, place.gasResources["steam"], 1e-8)
+        assertEquals(18.0, place.resources["water"], 1e-8)
+    }
+
+    @Test
+    fun repairLaborIsReducedAfterTheMinimumWithoutChangingConstruction() = withInitializedGameState { state ->
+        for (materials in listOf(Resources(), Resources("structure" to 100.0))) {
+            val construction = EngineeringProject.create(true, state.playerName, materials, 100.0)
+            val repair = EngineeringProject.create(false, state.playerName, materials, 100.0)
+            val original = if (materials.keys.isEmpty()) 48.0 else construction.requiredManHours
+            assertEquals(original, construction.requiredManHours, 1e-8)
+            assertEquals(original * 0.1, repair.requiredManHours, 1e-8)
+        }
+        assertTrue(EngineeringProject.create(true, state.playerName, Resources("structure" to 100.0), 100.0)
+            .requiredManHours > 48.0)
+    }
+
+    @Test
+    fun liquidPipesIncreaseThroughputWithoutSpeedingManualTransfers() = withInitializedGameState { state ->
+        val (source, destination, treasurer) = prepareTreasurerSupply(state)
+        listOf("liquidPipeI" to 15000.0, "liquidPipeII" to 60000.0, "liquidPipeIII" to 240000.0)
+            .forEach { (name, throughput) ->
+                val pipe = Apparatus().apply { this.name = name; durability = 100.0 }
+                assertEquals(throughput, pipe.baseThroughput, 1e-8)
+                assertTrue(pipe.canCarryResource("water"))
+                assertTrue(pipe.canCarryResource("cleanWater"))
+                assertFalse(pipe.canCarryResource("electronics"))
+            }
+        source.connectedPlaces.add(destination.name)
+        destination.apparatuses.removeIf { it.transportType == "liquidPipe" }
+        val pipe = Apparatus().apply {
+            name = "liquidPipeI"
+            durability = 100.0
+        }
+        destination.apparatuses.add(pipe)
+        val cargo = Resources("water" to 1000.0, "electronics" to 100.0)
+        val official = OfficialResourceTransfer(treasurer.name, source.name, destination.name, cargo, state)
+        fun expectedOverhead(): Int {
+            val water = state.findOptimalTransportRoute(source.name, destination.name, "water")
+            val electronics = state.findOptimalTransportRoute(source.name, destination.name, "electronics")
+            val waterRate = water?.bottleneckThroughput ?: TransferLimits.manualThroughput
+            val electronicsRate = electronics?.bottleneckThroughput ?: TransferLimits.manualThroughput
+            return kotlin.math.ceil((1000.0 / waterRate + 100.0 / electronicsRate) * 60.0).toInt()
+        }
+        val route = state.findOptimalTransportRoute(source.name, destination.name, "water")!!
+        assertTrue(route.segments.any { it.methodName == "liquidPipeI" })
+        assertEquals(pipe.actualThroughput, route.bottleneckThroughput, 1e-8)
+        assertEquals(pipe.actualThroughput,
+            state.findOptimalTransportRoute(source.name, destination.name, "cleanWater")!!.bottleneckThroughput, 1e-8)
+        assertEquals(expectedOverhead(), official.routeBasedOverhead())
+        val travel = source.shortestPathAndTimeTo(destination.name, treasurer.name)?.second ?: 0
+        assertEquals(maxOf(expectedOverhead(), travel), official.transferDuration())
+        source.connectedPlaces.clear()
+        assertNull(state.findOptimalTransportRoute(source.name, destination.name, "water"))
+        assertEquals(expectedOverhead(), official.routeBasedOverhead())
+
+        fun unofficial(resources: Resources) = UnofficialResourceTransfer(
+            treasurer.name, source.name, destination.name, false, resources, state
+        ).logisticsOverhead(10.0)
+        assertEquals(6000, unofficial(Resources("water" to 1000.0)))
+        assertEquals(6000, unofficial(Resources("electronics" to 1000.0)))
+        assertEquals(6600, unofficial(Resources("water" to 1000.0, "electronics" to 100.0)))
+        assertEquals(60, unofficial(Resources("water" to 5.0, "electronics" to 5.0)))
+    }
+
+    @Test
+    fun transfersEnforceTwelveHourLimitAndFitCargo() = withInitializedGameState { state ->
+        val (source, destination, treasurer) = prepareTreasurerSupply(state)
+        source.connectedPlaces.add(destination.name)
+        destination.apparatuses.removeIf { it.isTransportInfrastructure }
+        source.resources["electronics"] = 200.0
+        val capacity = TransferLimits.manualThroughput
+        val atLimit = Resources("electronics" to capacity * 12.0)
+        val official = OfficialResourceTransfer(treasurer.name, source.name, destination.name, atLimit, state)
+        val unofficial = UnofficialResourceTransfer(treasurer.name, source.name, destination.name, false, atLimit, state)
+        assertTrue(official.isValid())
+        assertTrue(unofficial.isValid())
+        official.resources = Resources("electronics" to capacity * 12.0 + 1.0)
+        unofficial.resources = Resources("electronics" to capacity * 12.0 + 1.0)
+        assertFalse(official.isValid())
+        assertFalse(unofficial.isValid())
+        assertEquals(ReadOnly.prop("resourceTransfer-tooLong"), official.invalidReason)
+        assertEquals(ReadOnly.prop("resourceTransfer-tooLong"), unofficial.invalidReason)
+        official.resources = official.fitWithinLimit()
+        unofficial.resources = unofficial.fitWithinLimit()
+        assertTrue(official.isValid())
+        assertTrue(unofficial.isValid())
+        assertTrue(official.resources["electronics"] > 0.0)
+        assertTrue(unofficial.resources["electronics"] > 0.0)
+
+        source.resources["ration"] = 200.0
+        official.resources = Resources("electronics" to 100.0, "ration" to 100.0)
+        official.resources = official.fitWithinLimit()
+        assertEquals(official.resources["electronics"], official.resources["ration"], 1e-8)
+        assertTrue(official.isValid())
+        val durationBeforeMove = official.transferDuration()
+        val frozenBeforeMove = treasurer.frozen
+        official.execute()
+        assertEquals(frozenBeforeMove + durationBeforeMove, treasurer.frozen)
+
+        source.connectedPlaces.clear()
+        source.connectedPlaces.add(destination.name)
+        source.apparatuses.add(Apparatus().apply {
+            name = "manwayII"
+            ID = "manwayII_${destination.name}"
+            durability = 100.0
+        })
+        destination.coordinates = Coordinate3D(source.coordinates.x + 10000.0, source.coordinates.y, source.coordinates.z)
+        source.clearShortestPathCache()
+        unofficial.resources = Resources("electronics" to 1.0)
+        assertTrue(source.shortestPathAndTimeTo(destination.name, treasurer.name)!!.second > TransferLimits.maxMinutes)
+        assertFalse(unofficial.isValid())
+        unofficial.resources = unofficial.fitWithinLimit()
+        assertFalse(unofficial.isValid())
+    }
+
+    @Test
+    fun transferRequestAccumulatesDistinctSharedShipmentsAcrossSerialization() = withInitializedGameState { state ->
+        val (source, destination, actor) = prepareTreasurerSupply(state)
+        source.resources["electronics"] = 300.0
+        val issuer = state.characters.keys.first { it != actor.name }
+        var request = Request(
+            UnofficialResourceTransfer(actor.name, source.name, destination.name, false, Resources("electronics" to 250.0), state),
+            hashSetOf(actor.name), hashSetOf(issuer)
+        )
+        request.generateName()
+        val proofs = arrayListOf<Information>()
+        repeat(3) {
+            val action = request.actionForShipment(actor.name, source.name, state) as UnofficialResourceTransfer
+            val info = Information(actor.name, tgtCharacter = actor.name, tgtTime = state.time, action = action)
+            info.knownTo.add(actor.name)
+            state.addInformation(info)
+            request.onNewInfo(info)
+            request.onNewInfo(info)
+            proofs.add(info)
+            request.refresh(state)
+            assertFalse(request.completed)
+            request = Json.decodeFromString(Request.serializer(), Json.encodeToString(Request.serializer(), request))
+        }
+        assertEquals(3, request.shipments.size)
+        assertTrue(request.remainingResources()!!.isEmpty())
+        assertTrue(request.name in actor.executedRequests)
+        assertTrue(request.isProofOfWork(proofs.first()))
+        proofs.forEach { it.knownTo.add(issuer) }
+        request.refresh(state)
+        assertTrue(request.completed)
+    }
+
+    @Test
+    fun untaggedShipmentIsAssignedToOnlyOneMatchingRequest() = withInitializedGameState { state ->
+        val (source, destination, actor) = prepareTreasurerSupply(state)
+        val transfer = UnofficialResourceTransfer(
+            actor.name, source.name, destination.name, false, Resources("electronics" to 10.0), state
+        )
+        val requests = List(2) { Request(transfer, hashSetOf(actor.name)) }
+        requests.forEach { state.registerRequest(it) }
+        state.addInformation(Information(actor.name, tgtCharacter = actor.name, tgtTime = state.time, action = transfer))
+        assertEquals(1, requests.sumOf { it.shipments.size })
+    }
+
+    @Test
+    fun firstRequestedShipmentMustStartByDeadlineButLaterTripsMayContinue() = withInitializedGameState { state ->
+        val (source, destination, actor) = prepareTreasurerSupply(state)
+        val transfer = UnofficialResourceTransfer(
+            actor.name, source.name, destination.name, false, Resources("electronics" to 20.0), state
+        )
+        val request = Request(transfer, hashSetOf(actor.name), executeTime = 100)
+        request.generateName()
+        assertTrue(request.matchesExecutionTime(100, 10))
+        assertFalse(request.matchesExecutionTime(101, 10))
+        val firstShipment = transfer.copy(resources = Resources("electronics" to 10.0))
+        firstShipment.requestName = request.name
+        request.onNewInfo(Information(actor.name, tgtCharacter = actor.name, tgtTime = 100, action = firstShipment))
+        assertTrue(request.matchesExecutionTime(1000, 10))
+        assertFalse(request.isExpiredAt(1000, 100))
+    }
+
     private fun prepareTreasurerSupply(state: GameState): Triple<Place, Place, Character> {
         val source = state.places["constructionYardNorth"]!!
         val destination = state.places["constructionYardSouth"]!!
@@ -42,6 +317,7 @@ class MeetingAgendaEffectivityTest {
         treasurer.health = 100.0
         treasurer.hunger = 0.0
         treasurer.thirst = 0.0
+        treasurer.reliant = 0
         state.scheduledMeetings.keys.toList().forEach(state::removeScheduledMeeting)
         state.time = source.workHours.first * ReadOnly.IDTH + 61
         state.places.values.forEach { place ->
@@ -87,6 +363,124 @@ class MeetingAgendaEffectivityTest {
         assertTrue(UnofficialResourceTransfer(
             treasurer.name, source.name, destination.name, false, Resources("electronics" to 1.0), state
         ).isValid())
+    }
+
+    @Test
+    fun officialTransfersRequireATravelRouteAndExplainWhy() = withInitializedGameState { state ->
+        val (source, _, treasurer) = prepareTreasurerSupply(state)
+        val destination = Place().apply { injectParent(state) }
+        state.places["isolatedTransferDestination"] = destination
+        val action = OfficialResourceTransfer(
+            treasurer.name, source.name, destination.name, Resources("electronics" to 1.0), state
+        )
+        assertFalse(action.isValid())
+        assertEquals(ReadOnly.prop("officialResourceTransfer-unreachable"), action.invalidReason)
+        destination.isBuildingIn = source.name
+        source.connectedPlaces.add(destination.name)
+        destination.connectedPlaces.add(source.name)
+        treasurer.trait.remove("robot")
+        destination.authorizedCharacters.add("someoneElse")
+        assertFalse(action.isValid())
+        assertEquals(ReadOnly.prop("officialResourceTransfer-unreachable"), action.invalidReason)
+        destination.authorizedCharacters.clear()
+        assertTrue(action.isValid())
+    }
+
+    @Test
+    fun pipeNetworkConnectsRemoteConsumersAndSizesSharedSegments() = withInitializedGameState { state ->
+        val (source, _, treasurer) = prepareTreasurerSupply(state)
+        source.connectedPlaces.clear()
+        source.apparatuses.clear()
+        fun apparatus(name: String, id: String = name) = Apparatus().apply {
+            this.name = name
+            ID = id
+            durability = 100.0
+        }
+        source.apparatuses.add(apparatus("electrolysisArray"))
+        source.apparatuses.add(apparatus("waterRecycle"))
+        source.apparatuses.add(apparatus("manwayI", "manwayI_corridor_pipeTest"))
+        source.apparatuses.add(apparatus("manwayI", "manwayI_corridor_pipeHeavy"))
+        fun place(name: String): Place = Place().also {
+            state.places[name] = it
+            it.injectParent(state)
+        }
+        val trunk = place("corridor_pipeTest")
+        val heavyTrunk = place("corridor_pipeHeavy")
+        val first = place("pipeTestConsumerA")
+        val second = place("pipeTestConsumerB")
+        val heavy = place("pipeTestConsumerHeavy")
+        val storage = place("pipeTestStorage")
+        val blocked = place("pipeTestBlocked")
+        storage.apparatuses.add(apparatus("waterStorage"))
+        blocked.apparatuses.add(apparatus("co2Recycle"))
+        blocked.authorizedCharacters.add("someoneElse")
+        treasurer.trait.remove("robot")
+        repeat(15) { i ->
+            first.apparatuses.add(apparatus("co2Recycle", "first_$i"))
+            second.apparatuses.add(apparatus("co2Recycle", "second_$i"))
+        }
+        repeat(300) { i -> heavy.apparatuses.add(apparatus("co2Recycle", "heavy_$i")) }
+        source.connectedPlaces.add(trunk.name)
+        source.connectedPlaces.add(heavyTrunk.name)
+        trunk.connectedPlaces.addAll(listOf(source.name, first.name, second.name, storage.name, blocked.name))
+        heavyTrunk.connectedPlaces.addAll(listOf(source.name, heavy.name))
+        first.connectedPlaces.add(trunk.name)
+        second.connectedPlaces.add(trunk.name)
+        heavy.connectedPlaces.add(heavyTrunk.name)
+        storage.connectedPlaces.add(trunk.name)
+        blocked.connectedPlaces.add(trunk.name)
+        state.places.keys.retainAll(setOf(source.name, trunk.name, heavyTrunk.name, first.name, second.name, heavy.name, storage.name, blocked.name))
+        source.clearShortestPathCache()
+        assertTrue(source.shortestPathAndTimeTo(first.name, treasurer.name) != null)
+        PipeNetworkGenerator.generate(state, mapOf(trunk.name to 10.0, heavyTrunk.name to 10.0), 95.0)
+        fun hydrogenPipe(place: Place) = place.apparatuses.single {
+            it.transportType == "gasPipe" && it.resourceFilter == "hydrogen"
+        }
+        assertEquals("gasPipeII", hydrogenPipe(trunk).name)
+        assertEquals("gasPipeI", hydrogenPipe(first).name)
+        assertEquals("gasPipeI", hydrogenPipe(second).name)
+        assertEquals("gasPipeIII", hydrogenPipe(source).name)
+        assertEquals("gasPipeIII", hydrogenPipe(heavyTrunk).name)
+        assertEquals("gasPipeIII", hydrogenPipe(heavy).name)
+        assertTrue(storage.apparatuses.any { it.transportType == "liquidPipe" && it.resourceFilter == "water" })
+        assertTrue(blocked.apparatuses.none { it.transportType == "gasPipe" && it.resourceFilter == "hydrogen" })
+        assertTrue(listOf(source, trunk, first, second).none { place ->
+            place.apparatuses.any { it.resourceFilter == "steam" }
+        })
+    }
+
+    @Test
+    fun pipeNetworkFindsAnAlternativeWhenACorridorIsFull() = withInitializedGameState { state ->
+        val (source, _, treasurer) = prepareTreasurerSupply(state)
+        source.connectedPlaces.clear()
+        source.apparatuses.clear()
+        fun apparatus(name: String, id: String = name) = Apparatus().apply {
+            this.name = name
+            ID = id
+            durability = 100.0
+        }
+        source.apparatuses.add(apparatus("electrolysisArray"))
+        fun place(name: String): Place = Place().also {
+            state.places[name] = it
+            it.injectParent(state)
+        }
+        val full = place("corridor_alternativeFull")
+        val available = place("corridor_alternativeAvailable")
+        val destination = place("alternativeConsumer")
+        destination.apparatuses.add(apparatus("co2Recycle"))
+        listOf(full, available).forEach {
+            source.apparatuses.add(apparatus("manwayI", "manwayI_${it.name}"))
+            source.connectedPlaces.add(it.name)
+            it.connectedPlaces.addAll(listOf(source.name, destination.name))
+            destination.connectedPlaces.add(it.name)
+        }
+        state.places.keys.retainAll(setOf(source.name, full.name, available.name, destination.name))
+        source.clearShortestPathCache()
+        assertTrue(source.shortestPathAndTimeTo(destination.name, treasurer.name) != null)
+        PipeNetworkGenerator.generate(state, mapOf(full.name to 0.0, available.name to 1.0), 95.0)
+        assertTrue(full.apparatuses.none { it.resourceFilter == "hydrogen" })
+        assertTrue(available.apparatuses.any { it.transportType == "gasPipe" && it.resourceFilter == "hydrogen" })
+        assertTrue(destination.apparatuses.any { it.transportType == "gasPipe" && it.resourceFilter == "hydrogen" })
     }
 
     @Test
@@ -251,7 +645,7 @@ class MeetingAgendaEffectivityTest {
         }
         val meeting = routine.newRoutineCondition(leader.name, destination.name, emptyList()) as AttendPrivateMeetingRoutine
         val request = meeting.agenda!!.attachedRequest!!
-        val action = request.action as OfficialResourceTransfer
+        val action = request.actionForShipment(treasurer, source.name, state) as OfficialResourceTransfer
         assertEquals(treasurer, meeting.toWho)
         assertEquals(setOf(treasurer), request.issuedTo)
         assertEquals(treasurer, action.sbjCharacter)
@@ -1324,7 +1718,8 @@ class MeetingAgendaEffectivityTest {
         val candidate = division.members.first { state.characters[it]?.type != Character.Type.ANON }
         val speaker = state.characters.values.first { it.name != candidate }
         val source = state.characters.values.first { it.name != candidate && it.name != speaker.name }
-        val apparatus = place.apparatuses.first()
+        val apparatus = place.apparatuses.first { it.idealWorker > 0 }
+
         val meeting = Meeting(
             time = state.time,
             type = Meeting.MeetingType.TALK,

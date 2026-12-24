@@ -253,6 +253,8 @@ class WorkRoutine(var workplace: String) : Routine() {
         gState.requests.values.firstOrNull {
             if (!it.isPendingFor(name)) return@firstOrNull false
             if (it.name in failedRequests) return@firstOrNull false
+            if (it.remainingResources()?.isEmpty() == true) return@firstOrNull false
+            if (!it.hasShipmentStock(name, gState)) return@firstOrNull false
             val eta =
                 gState.places[place]!!.shortestPathAndTimeTo(it.action.tgtPlace, name)?.second
                     ?: return@firstOrNull false
@@ -282,11 +284,10 @@ class WorkRoutine(var workplace: String) : Routine() {
             req.isPendingFor(name) && req.name !in failedRequests &&
                 req.action is UnofficialResourceTransfer &&
                 (req.action as UnofficialResourceTransfer).fromHome &&
-                !gState.characters[name]!!.resources.contains((req.action as UnofficialResourceTransfer).resources)
+                req.remainingResources()?.let { !gState.characters[name]!!.resources.contains(it) } == true
         }?.also { req ->
             if (subroutines.none { it is BuyRoutine || it is StealRoutine }) {
-                val action = req.action as UnofficialResourceTransfer
-                action.resources.toHashMap().entries.firstOrNull { entry ->
+                req.remainingResources()!!.toHashMap().entries.firstOrNull { entry ->
                     entry.key != "energy" && character.resources[entry.key] < entry.value
                 }?.let { entry ->
                     val isThief = "thief" in character.trait

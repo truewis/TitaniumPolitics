@@ -23,7 +23,7 @@ data class PrepareInfo(
         //If you have executed a command, you know the result. Add the result to the prepared information.
         parent.requests.values.filter { it.issuedBy.contains(sbjCharacter) }.forEach { command ->
             //If you have the corresponding action information.
-            parent.informations.filter { it.value.knownTo.contains(sbjCharacter) && command.action.isProofOfWork(it.value) }
+            parent.informations.filter { it.value.knownTo.contains(sbjCharacter) && command.isProofOfWork(it.value) }
                 .forEach {
                     newSetOfPrepInfoKeys.add(it.key)
                 }

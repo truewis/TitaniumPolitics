@@ -263,8 +263,9 @@ class GameState {
     ) {
         if (_informations.containsValue(info)) throw Exception("Information $info already exists.")
         _informations[info.generateName()] = info
-        requests.values.forEach {
-            it.onNewInfo(info)
+        var shipmentClaimed = false
+        requests.values.sortedBy { it.name }.forEach {
+            if (it.onNewInfo(info, allowUntagged = !shipmentClaimed)) shipmentClaimed = true
         }
         onAddInfo.forEach { it(info) }
     }
@@ -503,36 +504,12 @@ class GameState {
         val corridorInitialDurability = 95.0
         val corridorVolumeBase = 20000f
         val processedConnections = mutableSetOf<Pair<String, String>>()
+        val corridorFreeSpace = mutableMapOf<String, Double>()
 
         // Pre-compute connectivity score for each non-corridor place (for manway tier selection).
         val connectionCount = hashMapOf<String, Int>()
         places.keys.filter { !it.contains("corridor") }.forEach { name ->
             connectionCount[name] = places[name]!!.connectedPlaces.count { !it.contains("corridor") }
-        }
-
-        // Helper: collect which gas/liquid resources a place's apparatus array produces or needs.
-        fun Place.producedGasLiquidResources(): Set<String> {
-            val result = mutableSetOf<String>()
-            apparatuses.forEach { app ->
-                val appData = ReadOnly.appJson[app.name]?.jsonObject ?: return@forEach
-                appData["gasGeneration"]?.jsonObject?.keys?.forEach { result.add(it) }
-                appData["idealProduction"]?.jsonObject?.keys
-                    ?.filter { it in ReadOnly.gasJson.keys || it in Apparatus.LIQUID_RESOURCE_KEYS }
-                    ?.forEach { result.add(it) }
-            }
-            return result
-        }
-
-        fun Place.consumedGasLiquidResources(): Set<String> {
-            val result = mutableSetOf<String>()
-            apparatuses.forEach { app ->
-                val appData = ReadOnly.appJson[app.name]?.jsonObject ?: return@forEach
-                appData["idealAbsorption"]?.jsonObject?.keys?.forEach { result.add(it) }
-                appData["idealConsumption"]?.jsonObject?.keys
-                    ?.filter { it in ReadOnly.gasJson.keys || it in Apparatus.LIQUID_RESOURCE_KEYS }
-                    ?.forEach { result.add(it) }
-            }
-            return result
         }
 
         places.keys.toList().forEach { aName ->
@@ -639,12 +616,6 @@ class GameState {
                     val radius = manwayApp?.corridorRadius ?: 2.0
                     val totalArea = kotlin.math.PI * radius * radius
 
-                    // Slope (rise/run) of this connection.
-                    val diff3 = bCoords - aCoords
-                    val horizontalDist = sqrt(diff3.x * diff3.x + diff3.y * diff3.y)
-                    val slope = if (horizontalDist < 0.001) Double.MAX_VALUE
-                    else kotlin.math.abs(diff3.z) / horizontalDist
-
                     var usedSpace = 0.0
 
                     fun addInfraToCorridors(infraName: String, resourceFilter: String? = null) {
@@ -665,49 +636,21 @@ class GameState {
                         usedSpace += app1.spaceConsumption
                     }
 
-                    // Railway: available in manwayII+ if slope is within limit.
-                    val railwayMaxSlope = 0.15
-                    var hasRailway = false
-                    if (radius >= 4.0 && slope <= railwayMaxSlope && usedSpace + 3.0 <= totalArea) {
-                        if (Math.random() < 0.40) {
-                            addInfraToCorridors("railway")
-                            // Railway always comes with a power line for its own energy.
-                            if (usedSpace + 0.2 <= totalArea) addInfraToCorridors("powerLineII")
-                            hasRailway = true
-                        }
+                    // Power lines are independent of cargo routing.
+                    if (radius >= 4.0 && usedSpace + 0.2 <= totalArea && Math.random() < 0.30) {
+                        addInfraToCorridors("powerLineI")
                     }
 
-                    // Cart path: in manwayII+ without railway, within slope limit.
-                    val cartPathMaxSlope = 0.20
-                    if (!hasRailway && radius >= 4.0 && slope <= cartPathMaxSlope && usedSpace + 1.0 <= totalArea) {
-                        if (Math.random() < 0.20) addInfraToCorridors("cartPath")
-                    }
-
-                    // Power line: if no railway power line already added.
-                    if (!hasRailway) {
-                        if (radius >= 4.0 && usedSpace + 0.2 <= totalArea && Math.random() < 0.30) {
-                            addInfraToCorridors("powerLineI")
-                        }
-                    }
-
-                    // Pipes: seed if endpoints have matching production/consumption.
-                    val aProduced = places[sortedA]!!.producedGasLiquidResources()
-                    val bConsumed = places[sortedB]!!.consumedGasLiquidResources()
-                    val bProduced = places[sortedB]!!.producedGasLiquidResources()
-                    val aConsumed = places[sortedA]!!.consumedGasLiquidResources()
-
-                    val pipeResources = (aProduced intersect bConsumed) union (bProduced intersect aConsumed)
-                    pipeResources.forEach { res ->
-                        val isGas = res in ReadOnly.gasJson.keys
-                        val pipeName = if (isGas) "gasPipeI" else "liquidPipeI"
-                        val pipeSpace = if (isGas) 0.2 else 0.2
-                        if (usedSpace + pipeSpace <= totalArea && Math.random() < 0.60) {
-                            addInfraToCorridors(pipeName, res)
-                        }
-                    }
+                    corridorFreeSpace[t1Name] = totalArea - usedSpace
+                    corridorFreeSpace[t2Name] = totalArea - usedSpace
+                } else {
+                    corridorFreeSpace[t1Name] = kotlin.math.PI * 4.0
+                    corridorFreeSpace[t2Name] = kotlin.math.PI * 4.0
                 }
             }
         }
+
+        PipeNetworkGenerator.generate(this, corridorFreeSpace, corridorInitialDurability)
 
         // Generate fake corridors (always manwayI, smallest).
         val fakeCorrIdxCounter = hashMapOf<String, Int>()
@@ -1177,37 +1120,28 @@ class GameState {
     /**
      * Finds the optimal transport route for [resourceKey] from place [from] to place [to].
      *
-     * Uses a modified Dijkstra where the edge cost is 1.0 / throughput (lower = better).
-     * Falls back to raw manpower throughput on any segment with no infrastructure.
-     *
-     * If [from] has a warehouse apparatus with assigned workers, its throughput is applied
-     * as a floor for every segment that lacks other infrastructure.
+     * Finds the path with the greatest minimum segment throughput.
+     * Manual carrying is handled separately by the transfer action.
      *
      * @return A [TransportRoute] with the best (maximum bottleneck) path, or null if [to] is unreachable.
      */
     fun findOptimalTransportRoute(from: String, to: String, resourceKey: String): TransportRoute? {
         if (from == to) return TransportRoute(emptyList(), Double.MAX_VALUE)
 
-        // Warehouse throughput from the source: applies as a floor on every segment.
-        val warehouseThroughput = places[from]?.apparatuses
-            ?.filter { it.transportType == "warehouse" && it.durability > 0 && it.engineeringProject == null }
-            ?.sumOf { it.actualThroughput } ?: 0.0
+        data class State(val place: String, val capacity: Double)
 
-        // Dijkstra — cost = sum of (1/throughput) for each hop. Lower = faster.
-        data class State(val place: String, val cost: Double)
-
-        val cost = mutableMapOf<String, Double>().withDefault { Double.MAX_VALUE }
+        val capacity = mutableMapOf<String, Double>().withDefault { 0.0 }
         val prev = mutableMapOf<String, String?>()
         val prevThroughput = mutableMapOf<String, Double>()
         val prevMethod = mutableMapOf<String, String>()
         val visited = mutableSetOf<String>()
-        val queue = PriorityQueue<State>(compareBy { it.cost })
+        val queue = PriorityQueue<State>(compareByDescending { it.capacity })
 
-        cost[from] = 0.0
-        queue.add(State(from, 0.0))
+        capacity[from] = Double.MAX_VALUE
+        queue.add(State(from, Double.MAX_VALUE))
 
         while (queue.isNotEmpty()) {
-            val (current, currentCost) = queue.poll()
+            val (current, currentCapacity) = queue.poll()
             if (current in visited) continue
             visited.add(current)
             if (current == to) break
@@ -1218,25 +1152,23 @@ class GameState {
                 val neighborPlace = places[neighbor] ?: continue
 
                 // Throughput on this hop = what the corridor/neighbor can move for this resource.
-                val segThroughput = neighborPlace.throughputForResource(resourceKey, warehouseThroughput)
-                val segCost = if (segThroughput <= 0.0) Double.MAX_VALUE / 2 else 1.0 / segThroughput
+                val segThroughput = neighborPlace.transportInfrastructureForResource(resourceKey)
+                    .sumOf { it.actualThroughput }
+                val newCapacity = minOf(currentCapacity, segThroughput)
 
-                val newCost = if (currentCost >= Double.MAX_VALUE / 2) Double.MAX_VALUE / 2
-                else currentCost + segCost
-
-                if (newCost < cost.getValue(neighbor)) {
-                    cost[neighbor] = newCost
+                if (newCapacity > capacity.getValue(neighbor)) {
+                    capacity[neighbor] = newCapacity
                     prev[neighbor] = current
                     prevThroughput[neighbor] = segThroughput
                     val bestMethod = neighborPlace.transportInfrastructureForResource(resourceKey)
                         .maxByOrNull { it.actualThroughput }?.name ?: "manual"
                     prevMethod[neighbor] = bestMethod
-                    queue.add(State(neighbor, newCost))
+                    queue.add(State(neighbor, newCapacity))
                 }
             }
         }
 
-        if (cost.getValue(to) >= Double.MAX_VALUE / 2) return null
+        if (capacity.getValue(to) <= 0.0) return null
 
         // Reconstruct path.
         val segments = mutableListOf<TransportSegment>()

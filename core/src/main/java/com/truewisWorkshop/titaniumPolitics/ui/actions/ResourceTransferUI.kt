@@ -14,6 +14,7 @@ import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.Resources
 import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.core.gameActions.OfficialResourceTransfer
+import com.titaniumPolitics.game.core.gameActions.TransferLimits
 import com.titaniumPolitics.game.core.gameActions.UnofficialResourceTransfer
 import com.titaniumPolitics.game.ui.widget.ActionSheetUI
 import com.titaniumPolitics.game.ui.widget.PlaceSelectButton
@@ -172,7 +173,6 @@ class ResourceTransferUI(
         routePanel.clear()
         if (toWhere.isEmpty() || mode != "official") return
 
-        val srcPlace = sbjCharObj.place.name
         // Pick the primary resource for route lookup (largest amount, or first in map).
         val primaryRes = target.keys.maxByOrNull { target[it] ?: 0.0 }
             ?: gameState.places[tgtPlace]?.resources?.keys?.firstOrNull { it != "energy" }
@@ -188,7 +188,9 @@ class ResourceTransferUI(
         addLabel(ReadOnly.prop("ResourceTransferUI-RouteHeader"), 0.4f, Color.DARK_GRAY)
         val route = gameState.findOptimalTransportRoute(tgtPlace, toWhere, primaryRes)
         if (route == null) {
-            addLabel(ReadOnly.prop("ResourceTransferUI-RouteNone"), 0.35f, Color.RED)
+            addLabel(ReadOnly.prop("ResourceTransferUI-RouteManual"), 0.35f, Color.GRAY)
+            addLabel(ReadOnly.prop("ResourceTransferUI-RouteThroughput")
+                .format(TransferLimits.manualThroughput), 0.35f, Color.BLUE)
         } else if (route.segments.isEmpty()) {
             addLabel(ReadOnly.prop("ResourceTransferUI-RouteManual"), 0.35f, Color.GRAY)
         } else {
@@ -204,16 +206,15 @@ class ResourceTransferUI(
                     .format(route.bottleneckThroughput),
                 0.35f, Color.BLUE
             )
-            val totalAmount = target.keys.sumOf { target[it] }
-            if (totalAmount > 0.0) {
-                val etaMinutes = (totalAmount / route.bottleneckThroughput) *
-                    ReadOnly.constInt("OfficialResourceTransferDuration")
-                addLabel(
-                    ReadOnly.prop("ResourceTransferUI-RouteETA")
-                        .format(totalAmount, etaMinutes),
-                    0.35f, Color.GREEN
-                )
-            }
+        }
+        val totalAmount = target.keys.sumOf { target[it] }
+        if (totalAmount > 0.0) {
+            val etaMinutes = (action as? OfficialResourceTransfer)?.transferDuration() ?: return
+            addLabel(
+                ReadOnly.prop("ResourceTransferUI-RouteETA")
+                    .format(totalAmount, etaMinutes.toDouble()),
+                0.35f, Color.GREEN
+            )
         }
     }
 
@@ -285,6 +286,7 @@ class ResourceTransferUI(
                     }
                     owner.refreshAction()
                     owner.refresh()
+                    owner.refreshRoutePanel()
                 }
 
             })

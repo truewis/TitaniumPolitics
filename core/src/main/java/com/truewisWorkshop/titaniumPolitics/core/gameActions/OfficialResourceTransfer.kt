@@ -15,6 +15,7 @@ data class OfficialResourceTransfer(
     var toWhere: String,
     var resources: Resources
 ) : GameAction() {
+    var requestName: String? = null
     constructor(
         sbjCharacter: String, tgtPlace: String, toWhere: String,
         resources: Resources, gameState: GameState
@@ -23,6 +24,7 @@ data class OfficialResourceTransfer(
     }
 
     override fun execute() {
+        val duration = transferDuration()
 
         if (
             resources.all { parent.places[tgtPlace]!!.resources[it.key] >= it.value }
@@ -51,10 +53,7 @@ data class OfficialResourceTransfer(
         }
         // Move the subject character to the destination.
         moveCharacterTo(tgtPlace, toWhere)
-        // Time = max(routeBasedOverhead, travelTime from tgtPlace to toWhere).
-        val logisticsOverhead = routeBasedOverhead()
-        val travelTime = parent.places[tgtPlace]!!.shortestPathAndTimeTo(toWhere, sbjCharacter)?.second ?: 0
-        sbjCharObj.frozen += max(logisticsOverhead, travelTime)
+        sbjCharObj.frozen += duration
 
     }
 
@@ -62,22 +61,31 @@ data class OfficialResourceTransfer(
      * Computes logistics overhead (in minutes) based on the best available transport route.
      * For each resource type, the bottleneck throughput of the optimal route determines how
      * long it takes to physically move that amount of material.
-     * Overhead = Σ (amount / bottleneckThroughput) × OfficialResourceTransferDuration
      */
-    private fun routeBasedOverhead(): Int {
-        val baseDuration = ReadOnly.constInt("OfficialResourceTransferDuration")
-        var totalOverhead = 0.0
+    internal fun transportHours(): Double {
+        var hours = 0.0
         resources.forEach { (key, amount) ->
             if (amount <= 0.0) return@forEach
             val route = parent.findOptimalTransportRoute(tgtPlace, toWhere, key)
-            val throughput = max(1.0, route?.bottleneckThroughput ?: tgtPlaceObj.logisticsCapacity)
-            totalOverhead += (amount / throughput) * baseDuration
+            val throughput = route?.bottleneckThroughput ?: TransferLimits.manualThroughput
+            hours += amount / throughput
         }
-        return totalOverhead.toInt()
+        return hours
+    }
+
+    internal fun routeBasedOverhead(): Int = TransferLimits.minutes(transportHours())
+
+    internal fun fitWithinLimit(): Resources = TransferLimits.fit(resources, transportHours())
+
+    internal fun transferDuration(): Int {
+        val travelTime = tgtPlaceObj.shortestPathAndTimeTo(toWhere, sbjCharacter)?.second ?: 0
+        return max(routeBasedOverhead(), travelTime)
     }
 
     override fun isValid(): Boolean {
         if (!reason(resources["energy"] == 0.0, "resourceTransfer-energyDistributed")) return false
+        if (!reason(resources.keys.any { resources[it] > 0.0 } && resources.all { it.value >= 0.0 },
+                "resourceTransfer-empty")) return false
         if (!reason(
                 sbjCharacter == tgtPlaceObj.workplaceParty?.treasurer,
                 "officialResourceTransfer-notTreasurer"
@@ -86,6 +94,12 @@ data class OfficialResourceTransfer(
         //Can't send to the same place
         if (toWhere == tgtPlace) return false
         if (parent.places[toWhere] == null) return false
+        if (!reason(
+                tgtPlaceObj.shortestPathAndTimeTo(toWhere, sbjCharacter) != null,
+                "officialResourceTransfer-unreachable"
+            )
+        ) return false
+        if (!reason(transferDuration() <= TransferLimits.maxMinutes, "resourceTransfer-tooLong")) return false
         return parent.places[tgtPlace]!!.responsibleDivision == sbjCharObj.division?.name && parent.places[tgtPlace]!!.resources.contains(
             resources
         )

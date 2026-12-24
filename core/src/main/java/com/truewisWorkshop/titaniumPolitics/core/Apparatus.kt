@@ -116,6 +116,7 @@ class Apparatus {
     /** Actual throughput, accounting for efficiency and worker assignment. */
     val actualThroughput: Double
         get() = if (durability <= 0.0 || engineeringProject != null) 0.0
+        else if (parameters["autonomousTransport"] == "true" || parameters["autonomousCargo"] == "true") baseThroughput
         else if (manpowerOnly) currentWorker * throughputPerWorker * netEfficiency
         else baseThroughput * netEfficiency
 
@@ -138,7 +139,7 @@ class Apparatus {
             null -> false
             else -> { // railway, warehouse, cartPath, pneumaticTube, elevatorCrane
                 if (filter != null) filter == resourceKey
-                else resourceKey !in ReadOnly.gasJson.keys && resourceKey != "energy"
+                else resourceKey !in ReadOnly.gasJson.keys && resourceKey !in LIQUID_RESOURCE_KEYS && resourceKey != "energy"
             }
         }
     }

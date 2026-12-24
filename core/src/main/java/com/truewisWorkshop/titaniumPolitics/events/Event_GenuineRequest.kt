@@ -12,11 +12,11 @@ class Event_GenuineRequest(val requestKey: String) : EventObject(ReadOnly.questP
 
     val hasInformation
         get() = parent.informations.values.any {
-            parent.playerName in it.knownTo && request.action.isProofOfWork(it)
+            parent.playerName in it.knownTo && request.isProofOfWork(it)
         }
     val hasPrepared
         get() = parent.informations.any {
-            parent.playerName in it.value.knownTo && request.action.isProofOfWork(it.value)
+            parent.playerName in it.value.knownTo && request.isProofOfWork(it.value)
                     && it.key in parent.player.preparedInfoKeys
         }
 

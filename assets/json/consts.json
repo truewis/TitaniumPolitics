@@ -122,5 +122,6 @@
   "MethaneReactionTau": 360000.0,
   "ConstructionProjectDuration": 120,
   "EngineeringProjectMinimumManHours": 48,
-  "EngineeringProjectManHoursPerPhosphorus": 48
+  "EngineeringProjectManHoursPerPhosphorus": 48,
+  "RepairProjectManHoursMultiplier": 0.1
 }

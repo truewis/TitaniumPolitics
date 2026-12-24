@@ -319,7 +319,7 @@ data class MeetingAgenda(
     ): Pair<Double, String> {
         val request = attachedRequest ?: return Pair(0.0, "")
         if (request.issuedBy.none { it in meeting.currentCharacters }) return Pair(0.0, "")
-        if (!request.action.isProofOfWork(info) || !requestTimeMatches(request, info)) return Pair(0.0, "")
+        if (!request.isProofOfWork(info) || !requestTimeMatches(request, info)) return Pair(0.0, "")
         return Pair(5.0 * speaker.stats.lScale, "ProofOfWork")
     }
 
@@ -385,7 +385,7 @@ data class MeetingAgenda(
         val action = request.action
         if (competingRequest(parent, request, info) != null) return -1.0
         if (info.type == InformationType.ACTION &&
-            action.isProofOfWork(info) &&
+            request.isProofOfWork(info) &&
             requestTimeMatches(request, info)
         ) return -1.0
 

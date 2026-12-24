@@ -21,6 +21,8 @@ class ExecuteRequestRoutine() : Routine() {
 
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
         if (executableRequest.completed) return success()
+        if (executableRequest.remainingResources()?.isEmpty() == true) return success()
+        if (!executableRequest.hasShipmentStock(name, gState)) return success()
 
         //If there are subroutines, it means that the character is already doing something else, so do not create new subroutines.
         if (subroutines.isEmpty()) {
@@ -106,8 +108,7 @@ class ExecuteRequestRoutine() : Routine() {
         if (place == executableRequest.action.tgtPlace
             && executableRequest.action.javaClass.simpleName in GameEngine.availableActions(gState, place, name)
         ) {
-            val copy = executableRequest.action.copyRef(name, place)
-            copy.injectParent(gState)
+            val copy = executableRequest.actionForShipment(name, place, gState)
             if (copy.isValid()) {
                 RequestInstrumentation.record(
                     "execution_action_submitted",
@@ -119,7 +120,7 @@ class ExecuteRequestRoutine() : Routine() {
                     "$name: The request ${executableRequest.action} is valid. Executing...",
                     Logger.LogLevel.INFO
                 )
-                success()
+                if (executableRequest.remainingResources() == null) success()
                 return copy
             } else {
                 RequestInstrumentation.record(

@@ -283,6 +283,7 @@ sealed class MeetingRoutine : Routine() {
         gState.requests.values.firstOrNull {
             if (!it.isPendingFor(name)) return@firstOrNull false
             if (it.action.tgtPlace != place) return@firstOrNull false
+            if (it.remainingResources()?.isEmpty() == true) return@firstOrNull false
             return@firstOrNull it.matchesExecutionTime(
                 gState.time,
                 ReadOnly.constInt("CommandExecuteTolerance")
@@ -300,8 +301,7 @@ sealed class MeetingRoutine : Routine() {
                 actor = name,
                 detail = "meeting execution"
             )
-            request.action.copyRef(name).apply {
-                injectParent(gState)
+            request.actionForShipment(name, place, gState).apply {
                 if (isValid()) {
                     RequestInstrumentation.record(
                         "execution_action_submitted",

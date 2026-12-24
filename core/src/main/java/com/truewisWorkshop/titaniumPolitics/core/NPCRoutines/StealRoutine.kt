@@ -70,6 +70,7 @@ class StealRoutine(
             ),
             gState
         ).also {
+            it.resources = it.fitWithinLimit()
             if (it.isValid()) {
                 success()
                 Logger.write("$name is stealing ${it.resources} from ${placeObj.name}!", Logger.LogLevel.INFO)

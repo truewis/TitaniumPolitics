@@ -175,7 +175,7 @@ class PrepareInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Un
                 val meetingChars = meeting?.scheduledCharacters ?: hashSetOf()
                 if (player.executedRequests.any { reqKey ->
                         val req = gameState.requests[reqKey] ?: return@any false
-                        req.action.isProofOfWork(info) &&
+                        req.isProofOfWork(info) &&
                                 req.issuedBy.any { it in meetingChars }
                     }) 5.0 * player.stats.lScale else 0.0
             }

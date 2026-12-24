@@ -1150,7 +1150,7 @@
     "idealAbsorption": {
       "nitrogen": -0.00026,
       "carbonDioxide": -0.00678,
-      "water": -0.00855,
+      "steam": -0.00855,
       "oxygen": 0.00565
     },
     "idealConsumption": {
@@ -1193,7 +1193,7 @@
     "maxTemp": 373,
     "minTemp": 273,
     "idealAbsorption": {
-      "water": 0.005
+      "steam": 0.005
     },
     "idealProduction": {
       "water": 0.005
@@ -2041,7 +2041,7 @@
       "spaceConsumption": 0.2,
       "pressureRating": "low",
       "corrosionRating": "low",
-      "baseThroughput": 500.0
+      "baseThroughput": 15000.0
     }
   },
   "liquidPipeII": {
@@ -2060,7 +2060,7 @@
       "spaceConsumption": 0.6,
       "pressureRating": "medium",
       "corrosionRating": "medium",
-      "baseThroughput": 2000.0
+      "baseThroughput": 60000.0
     }
   },
   "liquidPipeIII": {
@@ -2079,7 +2079,7 @@
       "spaceConsumption": 1.0,
       "pressureRating": "high",
       "corrosionRating": "high",
-      "baseThroughput": 8000.0
+      "baseThroughput": 240000.0
     }
   },
   "gasPipeI": {

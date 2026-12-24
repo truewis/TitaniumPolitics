@@ -19,7 +19,7 @@ data class Eat(override val sbjCharacter: String, override val tgtPlace: String)
         sbjCharObj.resources["water"] -= amount
         sbjCharObj.hunger -= 50
         sbjCharObj.thirst -= 50
-        tgtPlaceObj.gasResources["water"] += 1.68 * amount //All hydrogen in the ration plus the liquid water consumed is counted. Look at apparatus json at farmArray.
+        tgtPlaceObj.gasResources["steam"] += 1.68 * amount //All hydrogen in the ration plus the liquid water consumed is counted. Look at apparatus json at farmArray.
         tgtPlaceObj.gasResources["carbonDioxide"] += amount * 1.16
         Logger.write("$sbjCharacter ate a ration and drank some water.", Logger.LogLevel.ACTION_VERBOSE)
         super.execute()

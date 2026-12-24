@@ -44,6 +44,7 @@ class TransferResourceRoutine(
                 actual,
                 gState
             ).also {
+                it.resources = it.fitWithinLimit()
                 if (it.isValid()) {
                     success()
                     return it

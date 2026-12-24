@@ -16,6 +16,7 @@ data class UnofficialResourceTransfer(
     var fromHome: Boolean,
     var resources: Resources,
 ) : GameAction() {
+    var requestName: String? = null
     constructor(
         sbjCharacter: String, tgtPlace: String, toWhere: String,
         fromHome: Boolean,
@@ -26,6 +27,7 @@ data class UnofficialResourceTransfer(
 
 
     override fun execute() {
+        val duration = transferDuration()
         if (fromHome) {
             //Transfer resources.
             parent.characters[sbjCharacter]!!.resources -= resources
@@ -38,18 +40,24 @@ data class UnofficialResourceTransfer(
         // Move the subject character to the destination.
         moveCharacterTo(tgtPlace, toWhere)
         // Time = max(logisticsOverhead, travelTime from tgtPlace to toWhere).
-        val logisticsCapacity = ReadOnly.const("LogisticsBaseCapacityPerWorker")
-        val overhead = logisticsOverhead(logisticsCapacity)
-        val travelTime = parent.places[tgtPlace]!!.shortestPathAndTimeTo(toWhere, sbjCharacter)?.second ?: 0
-        sbjCharObj.frozen += max(overhead, travelTime)
+        sbjCharObj.frozen += duration
 
     }
 
-    private fun logisticsOverhead(logisticsCapacity: Double): Int {
+    internal fun logisticsOverhead(logisticsCapacity: Double): Int {
         val totalAmount = resources.keys.sumOf { resources[it] }
         val capacity = max(1.0, logisticsCapacity)
-        return (max(0.0, totalAmount - capacity) / capacity * ReadOnly.constInt("UnofficialResourceTransferDuration")).toInt()
+        return TransferLimits.minutes(totalAmount / capacity)
     }
+
+    internal fun transferDuration(): Int = max(
+        logisticsOverhead(TransferLimits.manualThroughput),
+        parent.places[tgtPlace]!!.shortestPathAndTimeTo(toWhere, sbjCharacter)?.second ?: 0
+    )
+
+    internal fun fitWithinLimit(): Resources = TransferLimits.fit(
+        resources, resources.keys.sumOf { resources[it].coerceAtLeast(0.0) } / TransferLimits.manualThroughput
+    )
 
     override fun deltaWill(): MutualityMatrix {
         val w = MutualityMatrix()
@@ -70,6 +78,8 @@ data class UnofficialResourceTransfer(
 
     override fun isValid(): Boolean {
         if (!reason(resources["energy"] == 0.0, "resourceTransfer-energyDistributed")) return false
+        if (!reason(resources.keys.any { resources[it] > 0.0 } && resources.all { it.value >= 0.0 },
+                "resourceTransfer-empty")) return false
         if (!reason(
                 sbjCharacter == tgtPlaceObj.workplaceParty?.treasurer || null == tgtPlaceObj.workplaceParty?.treasurer || fromHome,
                 "officialResourceTransfer-notTreasurer"
@@ -78,6 +88,7 @@ data class UnofficialResourceTransfer(
         //Can't send to the same place
         if (toWhere == tgtPlace) return false
         if (parent.places[toWhere] == null) return false
+        if (!reason(transferDuration() <= TransferLimits.maxMinutes, "resourceTransfer-tooLong")) return false
         /*
          * If transferring from home, must have the resources at home.
          * If transferring from workplace, must have the resources at the workplace.
