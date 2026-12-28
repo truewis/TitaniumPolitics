@@ -1465,14 +1465,14 @@ class MeetingAgendaEffectivityTest {
         val meeting = budgetMeeting(place, place.responsibleDivision!!)
         competing.generateName()
 
-        assertEquals(0.0, agenda.effectivity(state, meeting, info, speaker).first)
+        assertEquals(0, agenda.effectivity(state, meeting, info, speaker).first)
         state.requests[competing.name] = competing
         val evaluation = agenda.effectivityEvaluation(state, meeting, info, speaker)
         assertTrue(evaluation.effectivity < 0.0)
         assertTrue(evaluation.reasons.any { it.localizationKey == "AddInfoEffectivityTooltipUI-RequestBusy" })
 
         competing.completed = true
-        assertEquals(0.0, agenda.effectivity(state, meeting, info, speaker).first)
+        assertEquals(0, agenda.effectivity(state, meeting, info, speaker).first)
     }
 
     @Test
@@ -1651,7 +1651,6 @@ class MeetingAgendaEffectivityTest {
         val place = suitableWorkplace(state)
         val workplaceParty = place.workplaceParty!!
         val division = state.parties[place.responsibleDivision]!!
-        val idealWorkers = place.apparatuses.sumOf { it.idealWorker }
         val standardAllocation = workplaceParty.standardBudget.value[workplaceParty.name]!!
         val currentAllocation = Resources(standardAllocation.toHashMap())
         val increasedAllocation = Resources(standardAllocation.toHashMap().apply {
@@ -1669,7 +1668,7 @@ class MeetingAgendaEffectivityTest {
         val info = Information(
             type = InformationType.HUMAN_RESOURCES,
             tgtPlace = place.name,
-            amount = idealWorkers - 1
+            amount = 0
         )
 
         assertTrue(agenda.effectivity(state, meeting, info, state.player).first > 0.0)
@@ -1682,7 +1681,6 @@ class MeetingAgendaEffectivityTest {
         val place = suitableWorkplace(state)
         val division = state.parties[place.responsibleDivision]!!
         val cabinet = state.parties["cabinet"]!!
-        val idealWorkers = place.apparatuses.sumOf { it.idealWorker }
         val standardBudget = cabinet.standardBudget
         val currentValues = hashMapOf<String, Resources>()
         val proposedValues = hashMapOf<String, Resources>()
@@ -1706,7 +1704,7 @@ class MeetingAgendaEffectivityTest {
         val info = Information(
             type = InformationType.HUMAN_RESOURCES,
             tgtPlace = place.name,
-            amount = idealWorkers - 1
+            amount = 0
         )
 
         assertTrue(agenda.effectivity(state, meeting, info, state.player).first > 0.0)
@@ -1750,9 +1748,9 @@ class MeetingAgendaEffectivityTest {
             source.name,
             ReadOnly.const("mutualityMax") - originalMutuality
         )
-        val trustedEvidence = praise.effectivity(state, meeting, repairInformation, speaker).first
+        val trustedEvidence = praise.mutualityEffectivity(state, meeting, repairInformation, speaker)
         state.setMutuality(speaker.name, source.name, -state.getMutuality(speaker.name, source.name))
-        val distrustedEvidence = praise.effectivity(state, meeting, repairInformation, speaker).first
+        val distrustedEvidence = praise.mutualityEffectivity(state, meeting, repairInformation, speaker)
         assertTrue(trustedEvidence > distrustedEvidence)
         repairInformation.author = null
 
@@ -1763,10 +1761,10 @@ class MeetingAgendaEffectivityTest {
         )
         val firstReport = repairInformation.copy(author = null)
         state.addInformation(firstReport)
-        val firstScore = repeatedAgenda.effectivity(state, meeting, firstReport, speaker).first
+        val firstScore = repeatedAgenda.mutualityEffectivity(state, meeting, firstReport, speaker)
         repeatedAgenda.informationKeys.add(firstReport.name)
         val duplicateReport = firstReport.copy()
-        val repeatedScore = repeatedAgenda.effectivity(state, meeting, duplicateReport, speaker).first
+        val repeatedScore = repeatedAgenda.mutualityEffectivity(state, meeting, duplicateReport, speaker)
         assertTrue(repeatedScore in 0.0..firstScore)
         assertTrue(repeatedScore < firstScore)
 
@@ -1785,7 +1783,7 @@ class MeetingAgendaEffectivityTest {
         val freshFireScore = fireAgenda.effectivity(state, meeting, apparatusReport, speaker).first
         apparatusReport.life = 0.0
         assertTrue(freshFireScore > 0.0)
-        assertEquals(0.0, fireAgenda.effectivity(state, meeting, apparatusReport, speaker).first)
+        assertEquals(0, fireAgenda.effectivity(state, meeting, apparatusReport, speaker).first)
 
         val request = Request(
             Repair(speaker.name, place.name, apparatus.ID),
@@ -1939,7 +1937,7 @@ class MeetingAgendaEffectivityTest {
                 executeTime = state.time
             )
         )
-        assertEquals(0.0, wrongRequestAgenda.effectivity(state, meeting, proof, speaker).first)
+        assertEquals(0, wrongRequestAgenda.effectivity(state, meeting, proof, speaker).first)
 
         val pastPromiseRequest = Request(
             Repair(speaker.name, place.name, apparatus.ID),
@@ -1965,7 +1963,7 @@ class MeetingAgendaEffectivityTest {
         )
         assertTrue(promiseAgenda.effectivity(state, meeting, pastPromiseInfo, speaker).first > 0.0)
         pastPromiseRequest.completed = false
-        assertEquals(0.0, promiseAgenda.effectivity(state, meeting, pastPromiseInfo, speaker).first)
+        assertEquals(0, promiseAgenda.effectivity(state, meeting, pastPromiseInfo, speaker).first)
 
         val nomineeAgenda = MeetingAgenda(
             AgendaType.NOMINATE,
@@ -1986,7 +1984,7 @@ class MeetingAgendaEffectivityTest {
         assertTrue(partyPraise.effectivity(state, meeting, repairInformation, speaker).first > 0.0)
         assertTrue(partyDenounce.effectivity(state, meeting, repairInformation, speaker).first < 0.0)
         assertEquals(
-            0.0,
+            0,
             MeetingAgenda(AgendaType.APPOINT_MEETING, speaker.name)
                 .effectivity(state, meeting, repairInformation, speaker).first
         )
@@ -2042,7 +2040,7 @@ class MeetingAgendaEffectivityTest {
             tgtCharacter = state.characters.keys.first { it !in party.members }
         )
         assertEquals(
-            0.0,
+            0,
             agenda.effectivity(state, meeting, unrelatedInformation, state.player).first
         )
     }

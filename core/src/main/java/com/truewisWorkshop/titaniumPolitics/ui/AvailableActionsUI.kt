@@ -453,53 +453,20 @@ class AvailableActionsUI(var gameState: GameState) : Table(defaultSkin), KTable 
                             }
 
 
-                            "AddInfo" -> {
+                            "AddInfo", "AnnounceInfo" -> {
                                 val currentMeeting = gameState.player.currentMeeting
-                                val allowsUnpreparedInfo = currentMeeting?.type == com.titaniumPolitics.game.core.Meeting.MeetingType.TALK
-                                if (!allowsUnpreparedInfo && gameState.informations.none { (key, info) ->
-                                        gameState.playerName in info.knownTo
-                                    }) {
-                                    this@button.isDisabled = true
-                                    tooltip.displayInvalidReason(ReadOnly.prop("addInfo-noPreparedInfo"))
-                                } else if (currentMeeting?.currentAgenda == null) {
+                                val agenda = currentMeeting?.currentAgenda
+                                if (agenda == null) {
                                     this@button.isDisabled = true
                                     tooltip.displayInvalidReason(ReadOnly.prop("addInfo-noCurrentAgenda"))
-                                } else
-                                    if (!allowsUnpreparedInfo && (gameState.informations.filter {
-                                            it.value.knownTo.contains(gameState.playerName)
-                                        }.keys - currentMeeting.agendas.flatMap { it.informationKeys }).isEmpty()) {
-                                        this@button.isDisabled = true
-                                        tooltip.displayInvalidReason(ReadOnly.prop("addInfo-noAdditionalInfo"))
-                                    }
-                                this@button.addListener(object : ChangeListener() {
-                                    override fun changed(event: ChangeEvent, actor: Actor) {
-                                        if (!this@button.isChecked) return
-                                        val addInfoUI =
-                                            AddInfoUI(gameState, actionCallback)
-                                        setActionSheet(addInfoUI)
-                                        addInfoUI.refresh()
-                                    }
-                                })
-                            }
-
-                            "AnnounceInfo" -> {
-                                val currentMeeting = gameState.player.currentMeeting
-                                val allowsUnpreparedInfo = currentMeeting?.type == com.titaniumPolitics.game.core.Meeting.MeetingType.TALK
-                                if (!allowsUnpreparedInfo && gameState.informations.none { (key, info) ->
-                                        gameState.playerName in info.knownTo
+                                } else if (gameState.informations.none { (key, info) ->
+                                        gameState.playerName in info.knownTo &&
+                                            currentMeeting.agendas.none { key in it.informationKeys } &&
+                                            agenda.effectivityScore(gameState, currentMeeting, info, gameState.player) != 0
                                     }) {
                                     this@button.isDisabled = true
-                                    tooltip.displayInvalidReason(ReadOnly.prop("addInfo-noPreparedInfo"))
-                                } else if (currentMeeting?.currentAgenda == null) {
-                                    this@button.isDisabled = true
-                                    tooltip.displayInvalidReason(ReadOnly.prop("addInfo-noCurrentAgenda"))
-                                } else
-                                    if (!allowsUnpreparedInfo && (gameState.informations.filter {
-                                            it.value.knownTo.contains(gameState.playerName)
-                                        }.keys - currentMeeting.agendas.flatMap { it.informationKeys }).isEmpty()) {
-                                        this@button.isDisabled = true
-                                        tooltip.displayInvalidReason(ReadOnly.prop("addInfo-noAdditionalInfo"))
-                                    }
+                                    tooltip.displayInvalidReason(ReadOnly.prop("addInfo-noAdditionalInfo"))
+                                }
                                 this@button.addListener(object : ChangeListener() {
                                     override fun changed(event: ChangeEvent, actor: Actor) {
                                         if (!this@button.isChecked) return

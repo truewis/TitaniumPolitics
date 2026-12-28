@@ -125,7 +125,7 @@ sealed class MeetingRoutine : Routine() {
             .maxByOrNull { gState.getMutuality(name, it) }
     }
 
-    fun sharedMeetingEndCondition() = meeting.startTime + 2 * IDTH <= gState.time || meeting.currentAttention < 10
+    fun sharedMeetingEndCondition() = meeting.startTime + 2 * IDTH <= gState.time || meeting.currentAttention == 0
 
     var try_support_proofOfWork = 0
     fun supportProofOfWork(name: String): IMeetingRoutine? {

@@ -375,7 +375,7 @@ internal fun leaderNextSpeaker(state: GameState, meeting: Meeting, leader: Strin
                 character.preparedInfoKeys.any { key ->
                     val info = state.informations[key]
                     info != null && candidate in info.knownTo && key !in presented &&
-                        agenda.effectivityScore(state, meeting, info, character) > 0.0
+                        agenda.effectivityScore(state, meeting, info, character) > 0
                 }
             }.thenBy { state.getMutuality(it, leader) }.thenBy { it }
         ) ?: candidates.maxByOrNull { state.getMutuality(leader, it) }

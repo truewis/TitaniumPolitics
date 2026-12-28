@@ -40,7 +40,7 @@ data class StartMeeting(override val sbjCharacter: String, override val tgtPlace
         val meeting = parent.ongoingMeetings[oldTgtMeeting]!!
         meeting.currentSpeaker = sbjCharacter
         val partyIntegrity = parent.parties[meeting.involvedParty]?.integrity?.toInt() ?: 0
-        meeting.currentAttention = (sbjCharObj.will * sbjCharObj.stats.pScale).toInt() + partyIntegrity
+        meeting.initializeAttention((sbjCharObj.will * sbjCharObj.stats.pScale).toInt() + partyIntegrity)
         meeting.startTime = parent.time
         val requiredCharacters = meeting.scheduledCharacters.intersect(tgtPlaceObj.characters)
             .filter { s -> parent.characters[s]!!.currentMeeting == null /*Forcing characters out of meetings causes bunch of problems, such as missing speaker. Don't do this.*/ }

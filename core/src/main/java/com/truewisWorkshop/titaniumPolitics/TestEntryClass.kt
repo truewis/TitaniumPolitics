@@ -111,10 +111,7 @@ class TestEntryClass @JvmOverloads constructor(private val simulationDays: Int =
         }
 
         val fName = gState.dump()
-        gState = Json.decodeFromString(
-            GameState.serializer(),
-            File(fName).readText()
-        ).also {
+        gState = com.titaniumPolitics.game.core.GameSaveStorage.decodeSavedGame(File(fName).readText()).also {
             it.injectDependency()
             Logger.gState = it
             Logger.write("Reloading test complete.", Logger.LogLevel.INFO)

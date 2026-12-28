@@ -40,7 +40,7 @@ object PrivateMeetingAgendaSupportPlanner {
         val recommended = linkedSetOf<String>()
         predictions.forEach { prediction ->
             var bestKey: String? = null
-            var bestEffectivity = 0.0
+            var bestEffectivity = 0
             state.informations.forEach { (key, info) ->
                 if (characterName !in info.knownTo) return@forEach
                 val effectivity = prediction.agenda.effectivityScore(
@@ -105,7 +105,7 @@ object PrivateMeetingAgendaSupportPlanner {
                             info,
                             character
                         )
-                        if (prediction.support) score > 0.0 else score < 0.0
+                        if (prediction.support) score > 0 else score < 0
                     }
                 if (supportsPrediction) {
                     PrivateMeetingAgendaPlannerInstrumentation.recordEvidenceNeed(prediction, need, "collectable")
@@ -150,7 +150,7 @@ object PrivateMeetingAgendaSupportPlanner {
     ): String? {
         val character = state.characters[characterName] ?: return null
         var bestKey: String? = null
-        var bestEffectivity = 0.0
+        var bestEffectivity = 0
         state.informations.forEach { (key, info) ->
             if (characterName !in info.knownTo) return@forEach
             val effectivity = prediction.agenda.effectivityScore(

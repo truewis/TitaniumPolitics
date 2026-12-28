@@ -19,7 +19,8 @@ data class Intercept(override val sbjCharacter: String, override val tgtPlace: S
         val meeting = parent.characters[sbjCharacter]!!.currentMeeting!!
 
         //The amount of attention gained can be modified here.
-        meeting.currentAttention += 20
+        meeting.currentAttention += 1
+        meeting.legacyMutualityAttention += 20
         meeting.currentSpeaker = sbjCharacter
         meeting.interceptionBlocked = true
         val proposal = newAgenda
@@ -37,7 +38,7 @@ data class Intercept(override val sbjCharacter: String, override val tgtPlace: S
             meeting.currentSpeaker == sbjCharacter) return false
         if (!reason(!meeting.interceptionBlocked, "intercept-cooldown")) return false
         return reason(
-            meeting.currentAttention <= ReadOnly.const("maxAttentionIntercept"),
+            meeting.currentAttention <= 1,
             "intercept-attention"
         )
     }

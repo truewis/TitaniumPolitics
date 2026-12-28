@@ -16,6 +16,7 @@ import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.core.gameActions.PrepareInfo
 import com.titaniumPolitics.game.ui.Quest
 import com.titaniumPolitics.game.ui.widget.ActionSheetUI
+import com.titaniumPolitics.game.ui.meeting.MeetingInformationVisuals
 import ktx.scene2d.*
 
 
@@ -57,9 +58,12 @@ class PrepareInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Un
             dataTable.row()
 
             val group = scene2d.buttonGroup(0, 1) {
-                infoOptions.forEach { (key, eff) ->
+                infoOptions.forEach { (key, _) ->
                     button("check") {
                         it.size(450f, 90f).pad(4f)
+                        image(MeetingInformationVisuals.icon(this@PrepareInfoUI.gameState.informations[key]!!.type)) {
+                            it.size(30f)
+                        }
                         label(
                             this@PrepareInfoUI.gameState.informations[key]!!.simpleDescription(),
                             "docTitle"
@@ -69,13 +73,6 @@ class PrepareInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Un
                             setFontScale(0.2f)
                             color = Color.WHITE
                             wrap = true
-                        }
-                        row()
-                        label("%.1f %%".format(eff), "docTitle") {
-                            it.size(150f, 40f)
-                            setAlignment(Align.center)
-                            setFontScale(0.2f)
-                            color = if (eff >= 0) Color(0.4f, 1f, 0.4f, 1f) else Color(1f, 0.4f, 0.4f, 1f)
                         }
                         addListener(object : ChangeListener() {
                             override fun changed(event: ChangeEvent?, actor: Actor?) {
@@ -149,8 +146,8 @@ class PrepareInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Un
     private fun getInfoOptions(agendaType: AgendaType, source: Any?): List<Pair<String, Double>> {
         val playerInfoKeys = gameState.informations.filter { gameState.playerName in it.value.knownTo }.keys
         val ranked = playerInfoKeys.mapNotNull { key ->
-            val eff = computeEffectivityForType(agendaType, gameState.informations[key]!!, source)
-            if (eff != 0.0) Pair(key, eff) else null
+            val estimate = computeEffectivityForType(agendaType, gameState.informations[key]!!, source)
+            if (estimate != 0.0) Pair(key, estimate) else null
         }
 
         val bestPositive = ranked.filter { it.second > 0 }.maxByOrNull { it.second }

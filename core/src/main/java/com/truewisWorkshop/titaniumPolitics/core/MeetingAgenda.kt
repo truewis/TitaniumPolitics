@@ -13,7 +13,7 @@ data class AgendaEffectivityReason(
 )
 
 data class AgendaEffectivityEvaluation(
-    val effectivity: Double,
+    val effectivity: Int,
     val speechReason: String,
     val reasons: List<AgendaEffectivityReason>
 )
@@ -33,41 +33,67 @@ data class MeetingAgenda(
     var informationKeys: ArrayList<String> = arrayListOf(),
     var attachedRequest: Request? = null,
     var attachedBudget: Budget? = null,
-    var persuasiveness: Double = 0.0,
+    @Serializable(with = LegacyAgendaStrengthSerializer::class)
+    var persuasiveness: Int = 0,
     var lastSupporter: String? = null,
     var lastAttacker: String? = null
 
 
 ) {
-    fun applyPersuasivenessDelta(actor: String, delta: Double) {
+    val passThreshold: Int
+        get() = when (type) {
+            AgendaType.PRAISE, AgendaType.DENOUNCE, AgendaType.PROOF_OF_WORK, AgendaType.APPOINT_MEETING -> 3
+            AgendaType.REQUEST, AgendaType.PROMISE, AgendaType.PRAISE_PARTY, AgendaType.DENOUNCE_PARTY -> 4
+            AgendaType.NOMINATE, AgendaType.BUDGET_PROPOSAL -> 6
+            AgendaType.FIRE_MANAGER, AgendaType.POLICY_CHANGE -> 8
+        }
+
+    val rejectThreshold: Int get() = when (passThreshold) {
+        3 -> -1
+        4 -> -2
+        6 -> -3
+        else -> -4
+    }
+
+    fun applyPersuasivenessDelta(actor: String, delta: Int) {
         if (delta > 0) {
             lastSupporter = actor
         } else if (delta < 0) {
             lastAttacker = actor
         }
         persuasiveness = (persuasiveness + delta).coerceIn(
-            ReadOnly.const("AgendaPersuasivenessMin"),
-            ReadOnly.const("AgendaPersuasivenessMax")
+            rejectThreshold, passThreshold
         )
     }
 
-    fun isConstructed(): Boolean = persuasiveness >= ReadOnly.const("AgendaPersuasivenessMax")
-    fun isRejected(): Boolean = persuasiveness <= ReadOnly.const("AgendaPersuasivenessMin")
+    fun isConstructed(): Boolean = persuasiveness >= passThreshold
+    fun isRejected(): Boolean = persuasiveness <= rejectThreshold
 
-    /**
-     * Compute the effectivity of an information for this agenda for a character in the meeting.
-     * Unit: Mutuality
-     */
+    /** Compute the signed integer effectivity of information for this agenda. */
     fun effectivity(
         parent: GameState,
         meeting: Meeting,
         info: Information,
         sbjCharObj: Character
-    ): Pair<Double, String> = effectivityEvaluation(parent, meeting, info, sbjCharObj).let {
+    ): Pair<Int, String> = effectivityEvaluation(parent, meeting, info, sbjCharObj).let {
         Pair(it.effectivity, it.speechReason)
     }
 
     internal fun effectivityScore(
+        parent: GameState,
+        meeting: Meeting,
+        info: Information,
+        sbjCharObj: Character
+    ): Int = integerEffectivity(mutualityEffectivity(parent, meeting, info, sbjCharObj), meeting, info, sbjCharObj)
+
+    private fun integerEffectivity(score: Double, meeting: Meeting, info: Information, speaker: Character): Int {
+        val base = (abs(score) / 2.0).toInt()
+        if (base == 0) return 0
+        val preparation = if (info.name in speaker.preparedInfoKeys) 1 else 0
+        return (if (score > 0) 1 else -1) * (base + preparation + meeting.currentAttention)
+    }
+
+    internal fun mutualityEffectivity(
         parent: GameState,
         meeting: Meeting,
         info: Information,
@@ -90,7 +116,7 @@ data class MeetingAgenda(
     ): AgendaEffectivityEvaluation {
         val contributions = effectivityContributions(parent, meeting, info, sbjCharObj)
         val rawEffectivity = contributions.sumOf { it.effectivity }
-        if (rawEffectivity == 0.0) return AgendaEffectivityEvaluation(0.0, "", emptyList())
+        if (rawEffectivity == 0.0) return AgendaEffectivityEvaluation(0, "", emptyList())
 
         val confidence = sourceConfidence(parent, meeting, info)
         val freshness = informationFreshness(info)
@@ -98,7 +124,8 @@ data class MeetingAgenda(
         val repetition = repetitionFactor(repetitions)
         val multiplier = confidence * freshness * repetition
         val score = rawEffectivity * multiplier
-        if (score == 0.0) return AgendaEffectivityEvaluation(0.0, "", emptyList())
+        val effectivity = integerEffectivity(score, meeting, info, sbjCharObj)
+        if (effectivity == 0) return AgendaEffectivityEvaluation(0, "", emptyList())
 
         val reasons = contributions.map { contribution ->
             AgendaEffectivityReason(
@@ -132,7 +159,7 @@ data class MeetingAgenda(
             )
         }
         return AgendaEffectivityEvaluation(
-            score,
+            effectivity,
             contributions.joinToString(" + ") { it.speechReason },
             reasons
         )

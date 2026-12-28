@@ -268,7 +268,7 @@ class PolicyImplementationTest {
         )
         policyAgenda.applyPersuasivenessDelta(
             leader,
-            ReadOnly.const("AgendaPersuasivenessMax")
+            policyAgenda.passThreshold
         )
         meeting.resolveAgendasByPersuasiveness(state)
         assertTrue("workhourLimit" in workplaceParty.policies)
@@ -342,7 +342,7 @@ class PolicyImplementationTest {
         assertFalse("noTitles" in division.policies)
         divisionPolicyAgenda.applyPersuasivenessDelta(
             divisionLeader,
-            ReadOnly.const("AgendaPersuasivenessMax")
+            divisionPolicyAgenda.passThreshold
         )
         divisionMeeting.resolveAgendasByPersuasiveness(state)
         assertTrue("noTitles" in division.policies)

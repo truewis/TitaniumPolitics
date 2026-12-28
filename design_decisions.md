@@ -2,6 +2,16 @@
 
 ## Meeting agendas and argumentation
 
+### Integer agenda strength and segmented displays
+
+Agenda strength and information effectivity use signed integers. Pass and rejection thresholds depend on agenda difficulty: praise, denouncement, proof of work and meeting appointments use +3/−1; requests, promises and party praise or denouncement use +4/−2; nominations and budgets use +6/−3; dismissals and policy changes use +8/−4.
+
+The existing confidence-, freshness- and repetition-adjusted evidence score is halved and its magnitude truncated. A zero base is ineffective, even with preparation or attention. Otherwise preparation adds one and meeting attention adds zero to four to the magnitude without changing its sign. Any known, unpresented information may be used. The result is recorded when presented so later changes do not rewrite its displayed effect. Mutuality continues to use the previous continuous evidence and attention calculations rather than the new agenda units; changes to the sequence of actions can still affect overall meeting outcomes.
+
+Agenda strength, attention and evidence effectivity are shown as segmented bars rather than numbers. Bars grow through four segments and retain that width as more segments are added; blue denotes support and red opposition. Agenda outlines indicate the applicable thresholds. Pre-meeting preparation does not display an estimated effectivity because the eventual agenda and audience are not yet known.
+
+Saves with active meetings from the former rules are rejected explicitly; legacy saves without active meetings remain readable. New active meetings carry a rules version, the legacy attention used for mutuality, and the presented evidence scores.
+
 ### Use relationship thresholds adjusted by character traits
 
 Division leaders use base mutuality thresholds of 60 for praise and 40 for denouncement, adjusted symmetrically by relative Pathos and Ethos. This gives characters different tendencies to praise or denounce instead of making every leader react identically to the same relationship. The space between the thresholds also leaves room for neither response, rather than forcing every relationship into a positive or negative agenda.
@@ -56,7 +66,7 @@ Workplace leaders raise project staffing at the workplace's daily conference rat
 
 Before opening a workplace conference, its leader waits for missing scheduled reports for up to 30 minutes, bounded by the ordinary meeting-start window. The leader uses a character-specific line to make this delay understandable. Waiting before the meeting avoids spending meeting attention on repeated handoffs and avoids changing the rule that speakers cannot wait. The cap prevents one absent report from holding the conference indefinitely; normal start requirements still apply.
 
-Leaders and interested reports can anticipate staffing proposals and prepare relevant apparatus evidence before the conference. Matching evidence is specific to the apparatus rather than merely the workplace, since unrelated machinery does not establish whether the proposed staffing helps. Preparation makes an argument possible, not automatically persuasive: information must be available or obtainable, and the request can still be rejected or ignored.
+Leaders and interested reports can anticipate staffing proposals and prepare relevant apparatus evidence before the conference. Matching evidence is specific to the apparatus rather than merely the workplace, since unrelated machinery does not establish whether the proposed staffing helps. Preparation strengthens effective evidence but is not required to present it: information must be available or obtainable, and the request can still be rejected or ignored.
 
 Reports who do not dislike their leader anticipate and support the leader's requests, including when their relationship is neutral; reports who dislike the leader continue to look for counterarguments. Policy responses still follow policy preferences. This avoids treating neutrality as an unwillingness to participate, while preserving political opposition. Apparatus examination no longer requires the engineer trait, so an otherwise authorized report can collect evidence; division access and the existing meeting restrictions still apply.
 

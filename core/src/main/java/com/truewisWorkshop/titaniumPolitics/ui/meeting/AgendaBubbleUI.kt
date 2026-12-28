@@ -1,36 +1,30 @@
 package com.titaniumPolitics.game.ui.meeting
 
+import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Align
 import com.titaniumPolitics.game.core.AgendaType
 import com.titaniumPolitics.game.core.MeetingAgenda
-import com.titaniumPolitics.game.core.ReadOnly
-import com.titaniumPolitics.game.ui.widget.MeterUI
+import com.titaniumPolitics.game.ui.widget.SimpleHeadPortraitUI
 import ktx.scene2d.KTable
+import ktx.scene2d.Scene2DSkin.defaultSkin
 import ktx.scene2d.container
 import ktx.scene2d.image
-import ktx.scene2d.label
 import ktx.scene2d.stack
 
-class AgendaBubbleUI(val agenda: MeetingAgenda) : Table(), KTable {
+class AgendaBubbleUI(val agenda: MeetingAgenda, displayedPersuasiveness: Int = agenda.persuasiveness) : Table(), KTable {
+    private val strength = Table()
+    private var displayedValue: Int? = null
+    private var strengthUI: AgendaStrengthUI? = null
 
     init {
         addListener(AgendaTooltipUI(agenda))
+        setPersuasiveness(displayedPersuasiveness)
 
         with(agenda) {
-            val persuasivenessMin = ReadOnly.const("AgendaPersuasivenessMin")
-            val persuasivenessMax = ReadOnly.const("AgendaPersuasivenessMax")
-            val persuasivenessFill =
-                ((persuasiveness - persuasivenessMin) / (persuasivenessMax - persuasivenessMin)).toFloat().coerceIn(0f, 1f)
-            val persuasivenessBarColor = when {
-                persuasiveness < 0 -> Color(0.9f, 0.25f, 0.25f, 1f)
-                persuasiveness >= persuasivenessMax -> Color(0.25f, 0.85f, 0.3f, 1f)
-                else -> Color(0.95f, 0.8f, 0.2f, 1f)
-            }
-
             stack {
-                it.size(80f, 80f).fill()
+                it.size(SIZE, SIZE).fill()
                 image("BubbleShade") {
 
                 }
@@ -89,25 +83,39 @@ class AgendaBubbleUI(val agenda: MeetingAgenda) : Table(), KTable {
 
                     }
                 }
-                container(stack {
-                    container(MeterUI().apply {
-                        setValue(persuasivenessFill)
-                        color = persuasivenessBarColor
+                AgendaPresentation.targetCharacter(this@AgendaBubbleUI.agenda)?.let { target ->
+                    container(SimpleHeadPortraitUI(target, false).apply {
+                        background = defaultSkin.newDrawable("white-pixel", Color.BLACK)
+                        pad(3f)
+                        touchable = Touchable.disabled
                     }) {
-                        fill()
+                        size(48.75f)
+                        align(Align.topRight)
+                        padTop(3f)
+                        padRight(3f)
                     }
-                    label(this@AgendaBubbleUI.agenda.persuasiveness.toInt().toString(), "docTitle") {
-                        setFontScale(0.16f)
-                        setAlignment(Align.center)
-                    }
-                }) {
-                    size(58f, 16f)
-                    padBottom(4f)
+                }
+                container(this@AgendaBubbleUI.strength) {
+                    padBottom(3f)
                     align(Align.bottom)
                 }
             }
-            setSize(80f, 80f)
+            setSize(SIZE, SIZE)
         }
     }
 
+    fun setPersuasiveness(value: Int, scales: Map<Int, Float> = emptyMap()) {
+        if (displayedValue != value) {
+            displayedValue = value
+            strength.clearChildren()
+            val ui = AgendaStrengthUI(agenda, value)
+            strengthUI = ui
+            strength.add(ui)
+        }
+        strengthUI?.setSegmentScales(scales)
+    }
+
+    companion object {
+        const val SIZE = 120f
+    }
 }

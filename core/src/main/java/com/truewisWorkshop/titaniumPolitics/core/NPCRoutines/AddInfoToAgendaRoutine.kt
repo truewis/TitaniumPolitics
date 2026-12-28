@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
 class AddInfoToAgendaRoutine(val support: Boolean, val meetingName: String = "") : Routine(),
     IMeetingRoutine {
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
+        if (success || failed) return null
         val character = gState.characters[name]!!
         try {
             val conf =
@@ -51,8 +52,7 @@ class AddInfoToAgendaRoutine(val support: Boolean, val meetingName: String = "")
             val presentedInfoKeys = conf.agendas.flatMap { it.informationKeys }.toSet()
             val effectivities = gState.informations.mapNotNull { (key, info) ->
                 if (name !in info.knownTo || key in presentedInfoKeys) return@mapNotNull null
-                if (!conf.isTalkWithoutSubject && key !in character.preparedInfoKeys) return@mapNotNull null
-                key to currentAgenda.effectivity(gState, conf, info, character).first
+                key to currentAgenda.effectivityScore(gState, conf, info, character)
             }
             val addingInfo = selectBestInformation(effectivities, support)
             if (addingInfo != null) {
@@ -76,9 +76,9 @@ class AddInfoToAgendaRoutine(val support: Boolean, val meetingName: String = "")
     }
 }
 
-internal fun selectBestInformation(effectivities: List<Pair<String, Double>>, support: Boolean): String? {
+internal fun selectBestInformation(effectivities: List<Pair<String, Int>>, support: Boolean): String? {
     val candidates = effectivities.filter { (_, effectivity) ->
-        if (support) effectivity > 0.0 else effectivity < 0.0
+        if (support) effectivity > 0 else effectivity < 0
     }
     val selected = if (support) {
         candidates.maxByOrNull { it.second }

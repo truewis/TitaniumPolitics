@@ -18,7 +18,8 @@ data class Feast(override val sbjCharacter: String, override val tgtPlace: Strin
     override fun execute() {
         sbjCharObj.resources["fineFood"] -= foodAmount
         // Good food boosts attention and prevents higher-ups from losing interest
-        meeting.currentAttention += meeting.currentCharacters.size * 5
+        meeting.currentAttention += (meeting.currentCharacters.size / 5.0).let { kotlin.math.round(it).toInt() }
+        meeting.legacyMutualityAttention += meeting.currentCharacters.size * 5
         Logger.write("$sbjCharacter held a feast for the meeting attendees.", Logger.LogLevel.ACTION_VERBOSE)
         super.execute()
     }

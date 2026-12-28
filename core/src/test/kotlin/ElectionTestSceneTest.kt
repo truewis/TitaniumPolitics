@@ -69,7 +69,7 @@ class ElectionTestSceneTest {
                 val meeting = state.ongoingMeetings.values.single()
                 meeting.type = type
                 meeting.currentSpeaker = "ctrler"
-                meeting.currentAttention = 20
+                meeting.currentAttention = 1
                 val current = MeetingAgenda(AgendaType.PRAISE, "ctrler", hashMapOf("character" to "Yuhoa"))
                 val allied = MeetingAgenda(AgendaType.PRAISE, "Rui", hashMapOf("character" to "Krailin"))
                 meeting.agendas.addAll(listOf(current, allied))
@@ -102,7 +102,7 @@ class ElectionTestSceneTest {
                 val meeting = state.ongoingMeetings.values.single()
                 meeting.type = type
                 meeting.currentSpeaker = "ctrler"
-                meeting.currentAttention = 20
+                meeting.currentAttention = 1
                 val current = MeetingAgenda(AgendaType.PRAISE, "ctrler", hashMapOf("character" to "Yuhoa"))
                 meeting.agendas.add(current)
                 meeting.setCurrentAgenda(current)
@@ -129,7 +129,7 @@ class ElectionTestSceneTest {
         val state = loadElectionState()
         try {
             val meeting = state.ongoingMeetings.values.single()
-            meeting.currentAttention = 20
+            meeting.currentAttention = 1
             state.setMutuality("Vaeme", "ctrler", -state.getMutuality("Vaeme", "ctrler"), "test")
             val routine = AttendDivisionElectionRoutine(state.meetingName(meeting)).apply { injectParent(state) }
             val action = routine.executeInMeeting("Vaeme", meeting.place)
@@ -322,7 +322,7 @@ class ElectionTestSceneTest {
                     val agenda = MeetingAgenda(
                         AgendaType.NOMINATE, "ctrler", hashMapOf("character" to info.auxCharacter!!)
                     )
-                    assertTrue(agenda.effectivity(state, meeting, info, character).first != 0.0, key)
+                    assertTrue(agenda.effectivity(state, meeting, info, character).first != 0, key)
                 }
             }
             assertEquals(10, seen.size)
@@ -352,8 +352,9 @@ class ElectionTestSceneTest {
                 assertTrue(action.isValid(), "$name: ${action.invalidReason}")
                 assertEquals("Rui", state.informations[action.infoKey]!!.auxCharacter)
                 assertTrue(if (name == "Krailin") action.effectivity() < 0 else action.effectivity() > 0)
+                val targetAgenda = meeting.currentAgenda!!
                 action.execute()
-                assertTrue(action.infoKey in meeting.agendas.last().informationKeys)
+                assertTrue(action.infoKey in targetAgenda.informationKeys)
             } finally {
                 state.destroy()
             }
@@ -587,6 +588,14 @@ class ElectionTestSceneTest {
         Logger.init()
         ReadOnly.setLocale(Locale.ENGLISH)
         state.injectDependency()
+        state.ongoingMeetings.values.single().initializeAttention(75)
+        state.informations.filterKeys { it.startsWith("election-") }.values.forEach { info ->
+            info.author = null
+            info.amount = if (info.amount > 50) 100 else 0
+        }
+        state.ongoingMeetings.values.single().currentCharacters.forEach { name ->
+            state.characters.getValue(name).stats.ethos = 10
+        }
         return state
     }
 }

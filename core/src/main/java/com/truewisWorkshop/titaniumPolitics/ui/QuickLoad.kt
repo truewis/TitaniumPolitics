@@ -34,10 +34,13 @@ class QuickLoad() : Table(defaultSkin), KTable {
                     val savedGamePath = this@QuickLoad.path.text
                     //TODO: Check MainMenu for the same logic.
                     Logger.write("Loading saved game from $savedGamePath...", Logger.LogLevel.INFO)
-                    val newGame = Json.decodeFromString(
-                        GameState.serializer(),
-                        GameSaveStorage.readInternalOrExternal(savedGamePath)
-                    ).also {
+                    val savedState = try {
+                        GameSaveStorage.decodeSavedGame(GameSaveStorage.readInternalOrExternal(savedGamePath))
+                    } catch (e: GameSaveStorage.LegacyActiveMeetingException) {
+                        BlockingWarningUI.instance.display("legacyMeeting", null)
+                        return
+                    }
+                    val newGame = savedState.also {
                         it.workingDirectory = GameSaveStorage.newWorkingDirectory()
                         Logger.gState = it
                         Logger.init()

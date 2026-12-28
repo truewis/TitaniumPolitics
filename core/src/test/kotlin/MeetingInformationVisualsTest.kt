@@ -7,7 +7,12 @@ import com.titaniumPolitics.game.core.Information
 import com.titaniumPolitics.game.core.AgendaType
 import com.titaniumPolitics.game.core.MeetingAgenda
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.GameState
+import com.titaniumPolitics.game.core.Request
+import com.titaniumPolitics.game.core.Resources
+import com.titaniumPolitics.game.core.gameActions.Wait
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -61,6 +66,44 @@ class MeetingInformationVisualsTest {
         assertTrue(regions.containsAll(icons))
         assertTrue(MeetingInformationVisuals.UNKNOWN_ICON in regions)
         assertTrue(MeetingInformationVisuals.UNKNOWN_ICON !in icons)
+    }
+
+    @Test
+    fun informationRowsShowMetadataButNotDetails() {
+        try {
+            for (locale in listOf(Locale.ENGLISH, Locale.KOREAN)) {
+                ReadOnly.setLocale(locale)
+                val info = Information(
+                    type = InformationType.RESOURCES,
+                    tgtPlace = "market",
+                    creationTime = 100,
+                    description = "Private detail",
+                    resources = Resources("water" to 123.0)
+                )
+                val lines = MeetingInformationVisuals.listLines(info)
+                assertTrue(lines.contains(ReadOnly.prop("InfoBubbleUI-type-RESOURCES")))
+                assertTrue(lines.any { it.contains(ReadOnly.placeProp("market")) })
+                assertTrue(lines.any { it.contains(GameState.formatTime(100)) })
+                assertTrue(lines.none { it.contains("Private detail") || it.contains("123") })
+                assertTrue(lines.none { it.contains("Unknown property") })
+            }
+        } finally {
+            ReadOnly.setLocale(Locale.ENGLISH)
+        }
+    }
+
+    @Test
+    fun agendaPortraitTargetsOnlyAnIdentifiablePerson() {
+        val agenda = MeetingAgenda(AgendaType.REQUEST, "author")
+        agenda.subjectParams["character"] = "subject"
+        assertEquals("subject", AgendaPresentation.targetCharacter(agenda))
+        agenda.subjectParams.clear()
+        agenda.attachedRequest = Request(Wait("actor", "market"), hashSetOf("recipient"))
+        assertEquals("recipient", AgendaPresentation.targetCharacter(agenda))
+        agenda.attachedRequest = Request(Wait("actor", "market"), hashSetOf("actor", "recipient"))
+        assertEquals("actor", AgendaPresentation.targetCharacter(agenda))
+        agenda.attachedRequest = Request(Wait("other", "market"), hashSetOf("first", "second"))
+        assertNull(AgendaPresentation.targetCharacter(agenda))
     }
 
     @Test

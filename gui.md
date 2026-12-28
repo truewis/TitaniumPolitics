@@ -18,6 +18,60 @@ These notes describe the project's LibGDX Scene2D patterns, especially the map G
 - Custom `draw(batch, parentAlpha)` implementations must account for `parentAlpha` and the actor's color as
   appropriate. Non-interactive decorative actors should be `Touchable.disabled`.
 
+## Skin and drawable discovery
+
+- `EntryClass.create()` loads `assets/skin/titaniumSkin.skin` through the asset manager and assigns it to
+  `Scene2DSkin.defaultSkin`. The skin defines styles, fonts, colors and named tinted drawables; its companion
+  `assets/skin/titaniumSkin.atlas` lists texture regions and their image pages.
+- Atlas region names are usable as skin drawables, for example `BasketGrunge` in `MeetingInformationVisuals.kt`
+  and `Stroke5pxVertical` in `MeterOvalUI.kt`. An atlas region's `split` values describe nine-patch borders;
+  `simpleBorder` and `simpleBorderWhite` have four-pixel splits.
+- Tinting multiplies the existing drawable color. `BlackPx` is `white-pixel` already tinted black, so tinting it
+  blue or red still looks black. Use the white `white-pixel` region for colored fills, either via an `Image` color
+  or `defaultSkin.newDrawable("white-pixel", color)`. `SegmentedValueUI.kt` uses it for fills and outlines.
+- In `AddInfoUI.kt`, a transparent button style uses a green checked drawable and a non-interactive,
+  stretched `simpleBorderWhite` overlay. Fixed icon cells with `Scaling.fit` prevent icons overflowing the row.
+
+The following PowerShell-compatible searches were used to inspect the atlas and skin:
+
+```powershell
+rg -n 'BasketGrunge|ChestGrunge' assets\skin\titaniumSkin.atlas
+rg -n -C 9 'simpleBorder' assets\skin\titaniumSkin.atlas
+rg -n '^.+\.png$' assets\skin\titaniumSkin.atlas
+rg -n -C 5 'simpleBorder|Stroke[0-9]|white-pixel|docTitle' assets\skin\titaniumSkin.skin
+```
+
+Atlas pages appear as image filenames; a region belongs to the nearest preceding page header. Check its `xy`,
+`size`, `rotate`, `orig`, `offset`, and `split` fields before inspecting the PNG. For example, the following
+Pillow probe was used to inspect the border regions on `titaniumSkin7.png`:
+
+```powershell
+@'
+from PIL import Image
+im = Image.open('assets\\skin\\titaniumSkin7.png').convert('RGBA')
+for name, x, y in [('simpleBorder', 1951, 1092), ('simpleBorderWhite', 1849, 837)]:
+    area = im.crop((x, y, x + 64, y + 64))
+    print(name, area.getbbox(), [area.getpixel((i, i)) for i in (0, 1, 2, 3, 4, 8, 32)])
+'@ | python -
+```
+
+The probe requires Pillow; account for rotation and trimming when inspecting other regions.
+`MeetingInformationVisualsTest` also parses `TextureAtlasData` to check icon names and uniqueness without loading
+the atlas textures.
+
+## Meeting bars and animation
+
+- `SegmentedValueUI` lays out colored segments with a fixed total width; above six segments it shows a number in
+  one colored bar. A `Label`'s font scale and available width control number size independently of its cell.
+- `AgendaStrengthUI` places negative and positive bars against a shared `Stroke5pxVertical` separator. Negative
+  cell padding overlaps the separator without adding a gap; `setRound(false)` preserves fractional positions.
+- Filled segments use a transformed `Stack` with its origin centered at draw time, after layout has assigned its
+  dimensions. The dark outlined background remains in place while the colored foreground scales. The decorative
+  stack is non-interactive.
+- `MeetingBarAnimations` tracks visual progress and bounce ages separately from game state. `MeetingUI` applies
+  those scales each frame and carries animation state across bubble rebuilds, including briefly retaining resolved
+  agendas until their animation finishes. Post simulation callbacks to the application thread before changing actors.
+
 ## Scrolling, zoom and culling
 
 - `MapUI` wraps the map table in `ZoomLayer`, a `WidgetGroup`. It scales the transformed content at origin `(0, 0)`,

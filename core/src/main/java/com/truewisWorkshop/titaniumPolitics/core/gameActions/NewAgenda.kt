@@ -56,8 +56,9 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
         }
 
         //Attention is consumed.
-        meeting.currentAttention = max(
-            meeting.currentAttention + (10 * sbjCharObj.will / ReadOnly.const("mutualityMax")).toInt() - 20,
+        meeting.currentAttention -= 1
+        meeting.legacyMutualityAttention = max(
+            meeting.legacyMutualityAttention + (10 * sbjCharObj.will / ReadOnly.const("mutualityMax")).toInt() - 20,
             0
         )
     }
@@ -139,7 +140,7 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
                     }
                 ) return reason(false, "policyAgenda-categoryExists")
                 if (!reason(
-                        mt.currentAttention >= ReadOnly.constInt("ChangePolicyMinAttention"),
+                        mt.currentAttention >= 4,
                         "changePolicy-attention"
                     )
                 ) return false
@@ -272,7 +273,7 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
             else -> {}
         }
 
-        val effectivity = meeting.currentAttention / 100.0 * sbjCharObj.will / ReadOnly.const("mutualityMax")
+        val effectivity = meeting.legacyMutualityAttention / 100.0 * sbjCharObj.will / ReadOnly.const("mutualityMax")
         meeting.currentCharacters.filter { it != sbjCharacter }.forEach { listener ->
             affectListenerMutuality(effectivity, w, agenda, sbjCharacter, listener, parent)
         }

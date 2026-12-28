@@ -138,10 +138,18 @@ class MainMenu(val entry: EntryClass) : Stage(FitViewport(1920F, 1080F)) {
         } else {
             //TODO: Check QuickLoad for the same logic.
             println("Loading saved game from $savedGamePath...")
-            newGame = Json.decodeFromString(
-                GameState.serializer(),
-                GameSaveStorage.readInternalOrExternal(savedGamePath)
-            ).also {
+            val savedState = try {
+                GameSaveStorage.decodeSavedGame(GameSaveStorage.readInternalOrExternal(savedGamePath))
+            } catch (e: GameSaveStorage.LegacyActiveMeetingException) {
+                startbutton.clearActions()
+                startbutton.color.a = 1f
+                startbutton.setFontScale(0.8f)
+                startbutton.setText(ReadOnly.prop("BlockingWarningUI-legacyMeeting-desc"))
+                playMusic()
+                println(e.message)
+                return
+            }
+            newGame = savedState.also {
                 it.workingDirectory = GameSaveStorage.newWorkingDirectory()
                 Logger.gState = it
                 Logger.init()

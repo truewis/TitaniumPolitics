@@ -2,6 +2,7 @@ package com.titaniumPolitics.game.ui.meeting
 
 import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.Information
+import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.ReadOnly
 import kotlin.math.cos
 
@@ -11,7 +12,7 @@ internal object MeetingInformationVisuals {
 
     fun icon(type: InformationType): String = when (type) {
         InformationType.ACTION -> "HandRightGrunge"
-        InformationType.RESOURCES -> "LightGrunge"
+        InformationType.RESOURCES -> "BasketGrunge"
         InformationType.CASUALTY -> "SkullGrunge"
         InformationType.APPARATUS -> "CogGrunge"
         InformationType.HUMAN_RESOURCES -> "UserGrunge"
@@ -20,6 +21,20 @@ internal object MeetingInformationVisuals {
         InformationType.TRAIT -> "StarGrunge"
         InformationType.SOUND -> "SpeakerHighGrunge"
         InformationType.ACCIDENT -> "WarningGrunge"
+    }
+
+    fun listLines(info: Information): List<String> = buildList {
+        add(ReadOnly.prop("InfoBubbleUI-type-${info.type}"))
+        if (info.tgtPlace.isNotEmpty())
+            add(ReadOnly.prop("InformationDetail-place").format(ReadOnly.placeProp(info.tgtPlace)))
+        info.tgtCharacter?.let {
+            add(ReadOnly.prop("InformationDetail-character").format(ReadOnly.charProp(it)))
+        }
+        info.auxCharacter?.let {
+            add(ReadOnly.prop("InformationDetail-other-character").format(ReadOnly.charProp(it)))
+        }
+        info.tgtParty?.let { add(ReadOnly.prop("InformationDetail-party").format(partyName(it))) }
+        add(ReadOnly.prop("AddInfoUI-createdAt").format(GameState.formatTime(info.creationTime)))
     }
 
     fun description(info: Information): String = buildList {

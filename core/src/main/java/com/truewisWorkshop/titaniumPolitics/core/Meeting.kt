@@ -7,6 +7,8 @@ import com.titaniumPolitics.game.core.gameActions.NewAgenda
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import java.util.UUID
 import kotlin.collections.get
 
@@ -34,13 +36,20 @@ class Meeting(
             field = value
         }
     var interceptionBlocked = false
+    @OptIn(ExperimentalSerializationApi::class)
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS)
+    var agendaRulesVersion = 2
     var currentAttention = 0
         set(value) {
-            field = when {
-                value < 0 -> 0
-                else -> value
-            }
+            field = value.coerceIn(0, 4)
         }
+    var legacyMutualityAttention = 0
+    val informationEffectivities = hashMapOf<String, Int>()
+
+    fun initializeAttention(legacyValue: Int) {
+        legacyMutualityAttention = legacyValue.coerceAtLeast(0)
+        currentAttention = (legacyValue / 25.0).toInt()
+    }
     var agendas = arrayListOf<MeetingAgenda>()
     val informationPresenters = hashMapOf<String, String>()
     var currentAgendaIndex: Int? = null

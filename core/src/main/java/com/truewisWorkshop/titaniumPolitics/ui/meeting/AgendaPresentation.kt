@@ -25,6 +25,11 @@ internal object AgendaPresentation {
     fun description(agenda: MeetingAgenda): String =
         ReadOnly.prop("NewAgendaUI-${key(agenda.type)}-desc")
 
+    fun targetCharacter(agenda: MeetingAgenda): String? =
+        agenda.subjectParams["character"] ?: agenda.attachedRequest?.let { request ->
+            request.action.sbjCharacter.takeIf { it in request.issuedTo } ?: request.issuedTo.singleOrNull()
+        }
+
     fun subject(agenda: MeetingAgenda): String? =
         agenda.subjectParams["character"]?.let(ReadOnly::charProp)
             ?: agenda.subjectParams["party"]?.let {

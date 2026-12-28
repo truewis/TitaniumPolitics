@@ -21,7 +21,8 @@ data class EndSpeech(override val sbjCharacter: String, override val tgtPlace: S
         val meeting = parent.characters[sbjCharacter]!!.currentMeeting!!
 
         //The amount of attention gained can be modified here.
-        meeting.currentAttention -= 30
+        meeting.currentAttention -= 1
+        meeting.legacyMutualityAttention = (meeting.legacyMutualityAttention - 30).coerceAtLeast(0)
         meeting.currentSpeaker = nextSpeaker
         Logger.write(
             "$sbjCharacter ended their speech and nominated $nextSpeaker as the next speaker.",

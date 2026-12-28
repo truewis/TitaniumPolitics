@@ -37,11 +37,8 @@ data class AddInfo(
     var effectivityReason = ""
 
 
-    /**
-     *
-     * Unit: Mutuality
-     */
-    fun effectivity(): Double {
+    /** Signed integer effect on the current agenda. */
+    fun effectivity(): Int {
         val ret = agenda.effectivity(parent, meeting, info, sbjCharObj)
         effectivityReason =
             "AddInfo-" + ret.second + if (ret.first > 0) "-positive" else if (ret.first < 0) "-negative" else ""
@@ -90,25 +87,25 @@ data class AddInfo(
     }
 
     override fun execute() {
-
-        agenda.informationKeys.add(infoKey)
-        meeting.informationPresenters[infoKey] = sbjCharacter
-        meeting.deployedInformationKeys.add(infoKey)
-
-        //The amount of attention spent can be modified here.
-        //Attention is consumed.
+        val effectivity = effectivity()
         val newsDegree =
             1.0 - meeting.currentCharacters.intersect(info.knownTo).size / (.0 + meeting.currentCharacters.size)
-        val effectivity = effectivity()
-        meeting.currentAttention = clamp(
-            meeting.currentAttention + (10 * effectivity * newsDegree * sbjCharObj.will / ReadOnly.const("mutualityMax")).toInt() - 20,
+        agenda.informationKeys.add(infoKey)
+        meeting.informationPresenters[infoKey] = sbjCharacter
+        meeting.informationEffectivities[infoKey] = effectivity
+        meeting.deployedInformationKeys.add(infoKey)
+
+        val legacyEffectivity = agenda.mutualityEffectivity(parent, meeting, info, sbjCharObj)
+        meeting.legacyMutualityAttention = clamp(
+            meeting.legacyMutualityAttention + (10 * legacyEffectivity * newsDegree * sbjCharObj.will / ReadOnly.const("mutualityMax")).toInt() - 20,
             0, 100
         )
+        meeting.currentAttention -= 1
         val targetAgenda = agenda
         val previousPersuasiveness = targetAgenda.persuasiveness
         targetAgenda.applyPersuasivenessDelta(sbjCharacter, effectivity)
         val persuasivenessDelta = targetAgenda.persuasiveness - previousPersuasiveness
-        if (persuasivenessDelta != 0.0) {
+        if (persuasivenessDelta != 0) {
             parent.onAgendaPersuasivenessChanged.forEach {
                 it(meeting, targetAgenda, persuasivenessDelta)
             }
@@ -128,7 +125,7 @@ data class AddInfo(
 
     override fun deltaWill(): MutualityMatrix {
         val w = MutualityMatrix()
-        val effectivity = effectivity()
+        val effectivity = agenda.mutualityEffectivity(parent, meeting, info, sbjCharObj)
         //affect relation with the agenda author
         w.addMutuality(agenda.author, sbjCharacter, effectivity, "AddInfo")
         //The information is known to the characters in the meeting.
@@ -146,18 +143,12 @@ data class AddInfo(
     override fun isValid(): Boolean {
         if (!reason(meeting.currentAgenda != null, "addInfo-noCurrentAgenda"))
             return false
-        // A TALK meeting is created ad hoc and has no subject, so the player may add knowledge without first preparing it.
-        if (!meeting.isTalkWithoutSubject && !reason(
-                infoKey in sbjCharObj.preparedInfoKeys,
-                "addInfo-noPreparedInfo"
-            )) {
-            return false
-        }
+        if (!reason(parent.informations[infoKey]?.knownTo?.contains(sbjCharacter) == true, "addInfo-unknownInfo")) return false
         //If the information is already presented in the meeting, it cannot be presented again.
         if (meeting.agendas.any { it.informationKeys.contains(infoKey) })
             return false
         if (!reason(
-                effectivity() != 0.0,
+                effectivity() != 0,
                 "AddInfo-NotEffective",
             )
         ) return false

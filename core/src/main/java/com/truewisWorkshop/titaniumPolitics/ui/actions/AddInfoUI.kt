@@ -1,157 +1,128 @@
 package com.titaniumPolitics.game.ui.actions
 
-
 import com.badlogic.gdx.graphics.Color
-import com.badlogic.gdx.scenes.scene2d.InputEvent
+import com.badlogic.gdx.scenes.scene2d.Actor
+import com.badlogic.gdx.scenes.scene2d.Touchable
+import com.badlogic.gdx.scenes.scene2d.ui.Button
+import com.badlogic.gdx.scenes.scene2d.ui.ButtonGroup
+import com.badlogic.gdx.scenes.scene2d.ui.Image
+import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
+import com.badlogic.gdx.scenes.scene2d.ui.Stack
 import com.badlogic.gdx.scenes.scene2d.ui.Table
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener
+import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener
 import com.badlogic.gdx.utils.Align
-import com.titaniumPolitics.game.core.AgendaEffectivityEvaluation
+import com.badlogic.gdx.utils.Scaling
 import com.titaniumPolitics.game.core.GameState
-import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.MeetingAgenda
+import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.gameActions.AddInfo
 import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.ui.meeting.AgendaBubbleUI
 import com.titaniumPolitics.game.ui.meeting.MeetingInformationVisuals
-import com.titaniumPolitics.game.ui.widget.AddInfoEffectivityTooltipUI
 import com.titaniumPolitics.game.ui.widget.ActionSheetUI
-import ktx.scene2d.*
-
+import com.titaniumPolitics.game.ui.widget.AddInfoEffectivityTooltipUI
+import com.titaniumPolitics.game.ui.widget.SegmentedValueUI
+import ktx.scene2d.Scene2DSkin.defaultSkin
 
 class AddInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) :
     ActionSheetUI("AddInfoTitle", gameState, actionCallback) {
     private val dataTable = Table()
-    private var targetTable = Table()
-    private var agendaTable = scene2d.buttonGroup(1, 1)
+    private val agendaTable = Table()
     private val sbjChar get() = gameState.characters[subject]!!
     lateinit var agenda: MeetingAgenda
 
     init {
-        val infoSelectPane = ScrollPane(dataTable)
-        infoSelectPane.setScrollingDisabled(true, false)
-
-        val st = stack {
-            it.grow()
-            table {
-                add(this@AddInfoUI.agendaTable)
-                row()
-                add(infoSelectPane)
-                row()
-                add(this@AddInfoUI.submitButton)
-            }
+        val infoSelectPane = ScrollPane(dataTable).apply {
+            setScrollingDisabled(true, false)
         }
-        content.add(st).grow()
-
-
+        content.add(label(ReadOnly.prop("AddInfoUI-agendaPrompt"))).growX().pad(4f)
+        content.row()
+        content.add(agendaTable).center()
+        content.row()
+        content.add(label(ReadOnly.prop("AddInfoUI-information"))).growX().pad(4f)
+        content.row()
+        content.add(infoSelectPane).grow()
+        content.row()
+        content.add(submitButton)
     }
 
     fun refresh() {
-        agenda = sbjChar.currentMeeting!!.currentAgenda ?: return
-        agendaTable.apply {
-            clear()
-            button("check") {
-                isChecked = true
-                isDisabled = true
-                add(AgendaBubbleUI(this@AddInfoUI.agenda))
-            }
-        }
+        submitButton.clearAction()
+        agendaTable.clear()
+        dataTable.clear()
+        agenda = sbjChar.currentMeeting?.currentAgenda ?: return
+        agendaTable.add(AgendaBubbleUI(agenda)).size(AgendaBubbleUI.SIZE)
         refreshInfoOptions()
     }
 
-    private fun allowUnpreparedInfo(): Boolean =
-        sbjChar.currentMeeting?.type == Meeting.MeetingType.TALK
-
     fun refreshInfoOptions() {
-        val meeting = sbjChar.currentMeeting!!
-        val evaluations = hashMapOf<String, AgendaEffectivityEvaluation>()
-        val availableInfoKeys = gameState.informations.filter { (key, info) ->
-            val isPrepared = key in gameState.player.preparedInfoKeys
-            val isTalkUnpreparedAllowed = allowUnpreparedInfo()
-            val matchesKnownInfo = gameState.playerName in info.knownTo
-            val notPresented = !meeting.agendas.flatMap { it.informationKeys }
-                .contains(key) // Not presented in the current meeting
-            if (!(isPrepared || isTalkUnpreparedAllowed) || !matchesKnownInfo || !notPresented) {
-                false
-            } else {
-                val evaluation = agenda.effectivityEvaluation(gameState, meeting, info, sbjChar)
-                if (evaluation.effectivity == 0.0) {
-                    false
-                } else {
-                    evaluations[key] = evaluation
-                    true
-                }
-            }
-
-        }.keys
+        submitButton.clearAction()
         dataTable.clear()
-        dataTable.apply {
-            add(buttonGroup(1, 1) {
-                availableInfoKeys.forEach { key ->
-                    button("check") {
-                        it.width(300f).minHeight(120f)
-                        val info = this@AddInfoUI.gameState.informations[key]!!
-                        image(MeetingInformationVisuals.icon(info.type)) {
-                            it.size(36f).pad(4f)
-                        }
-                        label(MeetingInformationVisuals.description(info), "docTitle") {
-                            it.width(256f).minHeight(70f)
-                            setAlignment(Align.center)
-                            color = Color.WHITE
-                            setFontScale(0.2f)
-                            wrap = true
-                        }
-                        row()
-                        val evaluation = evaluations[key]!!
-                        val reasons = this@AddInfoUI.gameState.getSignificantEffectivityReasons(
-                            this@AddInfoUI.agenda,
-                            meeting,
-                            this@AddInfoUI.gameState.informations[key]!!,
-                            this@AddInfoUI.sbjChar,
-                            evaluation
-                        )
-                        val eff = evaluation.effectivity
-                        label("%.1f %%".format(eff), "docTitle") {
-                            it.colspan(2).width(300f).height(50f)
-                            setAlignment(Align.center)
-                            color = Color.WHITE
-                            setFontScale(0.2f)
-                        }
-                        this@button.addListener(AddInfoEffectivityTooltipUI(evaluation, reasons))
-                        this@button.addListener(object : ClickListener() {
-                            override fun clicked(
-                                event: InputEvent?,
-                                x: Float,
-                                y: Float
-                            ) {
-                                this@AddInfoUI.targetTable.clear()
-                                this@AddInfoUI.targetTable.add(
-                                    scene2d.label(
-                                        MeetingInformationVisuals.description(info),
-                                        "docTitle"
-                                    ) {
-                                        color = Color.BLACK
-                                        setAlignment(Align.center)
-                                        wrap = true
-                                    }).grow()
+        val meeting = sbjChar.currentMeeting ?: return
+        val presented = meeting.agendas.flatMap { it.informationKeys }.toSet()
+        val group = ButtonGroup<Button>().apply {
+            setMinCheckCount(0)
+            setMaxCheckCount(1)
+        }
+        val selected = defaultSkin.newDrawable("white-pixel", Color(0.1f, 0.55f, 0.2f, 1f))
+        val style = Button.ButtonStyle().apply { checked = selected }
+        var count = 0
 
-                                this@AddInfoUI.submitButton.refresh(
-                                    AddInfo(
-                                        this@AddInfoUI.subject,
-                                        this@AddInfoUI.tgtPlace,
-                                        infoKey = key,
-                                        this@AddInfoUI.gameState
-                                    )
-                                )
-                            }
-                        })
-                    }
+        gameState.informations.forEach { (key, info) ->
+            if (gameState.playerName !in info.knownTo || key in presented) return@forEach
+            val evaluation = agenda.effectivityEvaluation(gameState, meeting, info, sbjChar)
+            if (evaluation.effectivity == 0) return@forEach
+            count++
+
+            val button = Button(style)
+            val icon = Image(defaultSkin.getDrawable(MeetingInformationVisuals.icon(info.type))).apply {
+                setScaling(Scaling.fit)
+            }
+            val iconColumn = Table().apply {
+                add(icon).size(34f)
+                row()
+                add(SegmentedValueUI(evaluation.effectivity, unitWidth = 9f)).padTop(2f)
+            }
+            val textColumn = Table().apply {
+                top().left()
+                MeetingInformationVisuals.listLines(info).forEach { line ->
+                    add(label(line, Align.left)).growX().minWidth(0f).left()
                     row()
                 }
+            }
+            button.add(iconColumn).width(46f).top().pad(4f)
+            button.add(textColumn).growX().minWidth(0f).top().pad(4f)
+            group.add(button)
+            button.addListener(object : ChangeListener() {
+                override fun changed(event: ChangeEvent?, actor: Actor?) {
+                    if (button.isChecked) {
+                        submitButton.refresh(AddInfo(subject, tgtPlace, infoKey = key, gameState))
+                    } else if (group.checked == null) {
+                        submitButton.clearAction()
+                    }
+                }
             })
+            val reasons = gameState.getSignificantEffectivityReasons(agenda, meeting, info, sbjChar, evaluation)
+            button.addListener(AddInfoEffectivityTooltipUI(info, evaluation, reasons))
+            val outlinedRow = Stack().apply {
+                add(button)
+                add(Image(defaultSkin.getDrawable("simpleBorderWhite")).apply {
+                    setScaling(Scaling.stretch)
+                    touchable = Touchable.disabled
+                })
+            }
+            dataTable.add(outlinedRow).growX().minWidth(0f).padBottom(2f)
+            dataTable.row()
         }
+        if (count == 0) dataTable.add(label(ReadOnly.prop("AddInfoUI-noInformation"))).growX().minWidth(0f)
+        dataTable.top()
     }
 
-
+    private fun label(text: String, alignment: Int = Align.center) = Label(text, defaultSkin, "docTitle").apply {
+        color = Color.WHITE
+        setFontScale(0.2f)
+        setAlignment(alignment)
+        wrap = true
+    }
 }

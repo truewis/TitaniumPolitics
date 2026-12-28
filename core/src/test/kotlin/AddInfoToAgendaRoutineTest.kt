@@ -6,18 +6,25 @@ import org.junit.jupiter.api.Test
 
 class AddInfoToAgendaRoutineTest {
     @Test
+    fun completedRoutineDoesNotReevaluateTheMeeting() {
+        val routine = AddInfoToAgendaRoutine(true)
+        routine.success()
+        assertNull(routine.newRoutineCondition("speaker", "place", emptyList()))
+    }
+
+    @Test
     fun selectsStrongestEvidenceInRequestedDirection() {
         val effectivities = listOf(
-            "weak-support" to 2.0,
-            "strong-support" to 8.0,
-            "weak-opposition" to -3.0,
-            "strong-opposition" to -9.0,
-            "neutral" to 0.0
+            "weak-support" to 2,
+            "strong-support" to 8,
+            "weak-opposition" to -3,
+            "strong-opposition" to -9,
+            "neutral" to 0
         )
 
         assertEquals("strong-support", selectBestInformation(effectivities, support = true))
         assertEquals("strong-opposition", selectBestInformation(effectivities, support = false))
-        assertNull(selectBestInformation(listOf("neutral" to 0.0), support = true))
-        assertNull(selectBestInformation(listOf("neutral" to 0.0), support = false))
+        assertNull(selectBestInformation(listOf("neutral" to 0), support = true))
+        assertNull(selectBestInformation(listOf("neutral" to 0), support = false))
     }
 }

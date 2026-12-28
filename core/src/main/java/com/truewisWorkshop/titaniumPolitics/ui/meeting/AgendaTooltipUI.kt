@@ -77,14 +77,7 @@ private fun agendaTooltipContent(agenda: MeetingAgenda): Table {
                 }
             }
             row()
-            label(
-                "${ReadOnly.prop("AgendaTooltipUI-persuasiveness")} " +
-                    "${agenda.persuasiveness.toInt()} / ${ReadOnly.const("AgendaPersuasivenessMax").toInt()}",
-                "docTitle"
-            ) {
-                it.width(334f).height(40f).left()
-                setFontScale(0.2f)
-            }
+            add(AgendaStrengthUI(agenda)).left()
             row()
             add(details).width(350f).growY().top()
         }

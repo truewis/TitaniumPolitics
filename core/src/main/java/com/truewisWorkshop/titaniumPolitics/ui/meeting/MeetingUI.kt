@@ -122,14 +122,15 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     val currentAgendas = arrayListOf<AgendaBubbleUI>()
     private val informationArms = InformationArmsLayer()
     private val informationPositions = hashMapOf<String, Pair<Float, Float>>()
+    private val barAnimations = MeetingBarAnimations()
     private var improvisedQuestUI: Table? = null
     val currentAgendaMarker = scene2d.image("BadgeRound") {
-        setSize(110f, 110f)
+        setSize(165f, 165f)
         color = Color(1f, 0.85f, 0.2f, 0.9f)
         isVisible = false
     }
     private val currentAgendaMarkerBaseAlpha = 0.9f
-    val currentAttention = Label("0", defaultSkin, "docTitle")
+    val currentAttention = Table()
     val discussionTable: Stack
     val electionUIContainer = Container<ElectionUI>().apply {
         top().left().pad(20f)
@@ -153,9 +154,6 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
 
     init {
         instance = this
-        currentAttention.color = Color.RED
-        currentAttention.setFontScale(0.6f)
-        currentAttention.setAlignment(Align.center, Align.center)
 
 
         gameState.updateUI.add {
@@ -165,8 +163,14 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             }
         }
         gameState.onAgendaPersuasivenessChanged += { meeting, agenda, delta ->
+            val target = agenda.persuasiveness
+            val infoKey = agenda.informationKeys.lastOrNull()
+            val infoEffectivity = infoKey?.let { meeting.informationEffectivities[it] }
             Gdx.app.postRunnable {
                 if (isVisible && gameState.player.currentMeeting === meeting) {
+                    prepareMeeting(meeting)
+                    barAnimations.enqueue(agenda, target - delta, target, infoKey, infoEffectivity)
+                    refresh(meeting)
                     showAgendaPersuasivenessFeedback(agenda, delta)
                 }
             }
@@ -226,12 +230,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     fun refresh(meeting: Meeting) {
         Gdx.app.postRunnable {
             if (gameState.player.currentMeeting !== meeting) return@postRunnable
-            if (agendaPositionsMeetingId != meeting.ID) {
-                clearAgendaPersuasivenessFeedback()
-                agendaPositions.clear()
-                informationPositions.clear()
-                agendaPositionsMeetingId = meeting.ID
-            }
+            prepareMeeting(meeting)
             meetingInfoUI.clear()
             meetingInfoUI.also {
                 it.top()
@@ -268,19 +267,29 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             updateImprovisedQuestDisplay(meeting)
             //Remove all bubbles before placing them again.
             removeBubbles()
-            meeting.agendas.forEach {
-                val agendaUI = AgendaBubbleUI(it)
+            val visibleAgendas = meeting.agendas.toList() +
+                barAnimations.activeAgendas.filter { animated -> meeting.agendas.none { it === animated } }
+            visibleAgendas.forEach {
+                val agendaUI = AgendaBubbleUI(it, barAnimations.agendaValue(it) ?: it.persuasiveness)
+                agendaUI.setPersuasiveness(
+                    barAnimations.agendaValue(it) ?: it.persuasiveness, barAnimations.agendaScales(it)
+                )
                 currentAgendas += agendaUI
                 addActor(agendaUI)
                 it.informationKeys.forEach { key ->
                     val info = gameState.informations[key]!!
                     val preJoin = key in meeting.infoKeysBeforePlayerJoined || gameState.playerName !in info.knownTo
                     val presenter = meeting.informationPresenters[key]
-                    val infoUI = InfoBubbleUI(info, presenter, preJoin) {
+                    val infoUI = InfoBubbleUI(
+                        info, presenter, preJoin, barAnimations.infoValue(key) ?: meeting.informationEffectivities[key]
+                    ) {
                         if (!preJoin && gameState.playerName in info.knownTo)
                             InformationViewUI.displayInformation(info)
                         else
                             BlockingWarningUI.instance.display("unknownInfo", null)
+                    }
+                    (barAnimations.infoValue(key) ?: meeting.informationEffectivities[key])?.let { value ->
+                        infoUI.setEffectivity(value, barAnimations.infoScales(key))
                     }
                     deployedInfos += infoUI
                     val arms = InformationArmsUI(this@MeetingUI, infoUI, agendaUI, presenter?.let(::findPortrait), informationArms)
@@ -291,9 +300,39 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             placeBubbles()
             bringAgendaPersuasivenessFeedbackToFront()
 
-            currentAttention.setText(meeting.currentAttention.toString())
+            currentAttention.clearChildren()
+            currentAttention.add(com.titaniumPolitics.game.ui.widget.SegmentedValueUI(meeting.currentAttention))
         }
+    }
 
+    private fun prepareMeeting(meeting: Meeting) {
+        if (agendaPositionsMeetingId == meeting.ID) return
+        clearAgendaPersuasivenessFeedback()
+        agendaPositions.clear()
+        informationPositions.clear()
+        barAnimations.clear()
+        agendaPositionsMeetingId = meeting.ID
+    }
+
+    override fun act(delta: Float) {
+        super.act(delta)
+        val meeting = gameState.player.currentMeeting
+        if (!isVisible || meeting == null || meeting.ID != agendaPositionsMeetingId) {
+            barAnimations.clear()
+            return
+        }
+        val completed = barAnimations.advance(delta)
+        currentAgendas.forEach { bubble ->
+            bubble.setPersuasiveness(
+                barAnimations.agendaValue(bubble.agenda) ?: bubble.agenda.persuasiveness,
+                barAnimations.agendaScales(bubble.agenda)
+            )
+        }
+        deployedInfos.forEach { bubble ->
+            val value = barAnimations.infoValue(bubble.info.name) ?: meeting.informationEffectivities[bubble.info.name]
+            if (value != null) bubble.setEffectivity(value, barAnimations.infoScales(bubble.info.name))
+        }
+        if (completed.any { finished -> meeting.agendas.none { it === finished } }) refresh(meeting)
     }
 
     val mutualityArrows = mutableListOf<MutualityArrowUI>()
@@ -621,13 +660,13 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
         currentAgendaMarker.isVisible = false
     }
 
-    private fun showAgendaPersuasivenessFeedback(agenda: MeetingAgenda, delta: Double) {
+    private fun showAgendaPersuasivenessFeedback(agenda: MeetingAgenda, delta: Int) {
         val center = agendaPositions[agenda]
             ?: currentAgendas.firstOrNull { it.agenda === agenda }?.let {
                 (it.x + it.width / 2f) to (it.y + it.height / 2f)
             }
             ?: return
-        val isSupport = delta > 0.0
+        val isSupport = delta > 0
         val effectPath = if (isSupport) {
             "meeting/effects/agenda-support.png"
         } else {
@@ -678,11 +717,9 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
         addActor(effect)
         agendaFeedbackActors.add(effect)
 
-        val feedbackColor = if (isSupport) Color(0.35f, 1f, 0.55f, 1f) else Color(1f, 0.35f, 0.28f, 1f)
-        val deltaLabel = Label(String.format(java.util.Locale.ROOT, "%+.1f", delta), defaultSkin, "docTitle")
-        deltaLabel.setFontScale(0.25f)
-        deltaLabel.color = feedbackColor
-        deltaLabel.setPosition(center.first, center.second + 34f, Align.center)
+        val deltaLabel = com.titaniumPolitics.game.ui.widget.SegmentedValueUI(delta)
+        deltaLabel.pack()
+        deltaLabel.setPosition(center.first, center.second + 51f, Align.center)
         deltaLabel.addAction(
             Actions.sequence(
                 Actions.parallel(Actions.moveBy(0f, 78f, 0.75f), Actions.fadeOut(0.75f)),

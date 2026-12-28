@@ -167,7 +167,7 @@ object AgendaSupportPlanner {
         val recommended = linkedSetOf<String>()
         predictions.forEach { prediction ->
             var bestKey: String? = null
-            var bestEffectivity = 0.0
+            var bestEffectivity = 0
             knownInformation.forEach { (key, info) ->
                 val effectivity = prediction.agenda.effectivityScore(
                     state,

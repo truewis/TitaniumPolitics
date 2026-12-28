@@ -76,7 +76,7 @@ class AgendaSupportPlannerTest {
                 tgtPlace = workplace.name,
                 resources = Resources()
             ).apply {
-                life = ReadOnly.const("InfoLifetime") * 0.2
+                life = 0.0
                 knownTo.add(report)
             }
             state.addInformation(info)
@@ -96,8 +96,7 @@ class AgendaSupportPlannerTest {
                         prediction.meeting,
                         info,
                         reportCharacter
-                    ),
-                    1e-12
+                    )
                 )
             }
 
@@ -111,6 +110,20 @@ class AgendaSupportPlannerTest {
                 }
             assertNotNull(positivePrediction)
             assertTrue(positivePrediction!!.support)
+            info.life = ReadOnly.const("InfoLifetime") * 0.2
+            val weakRaw = positivePrediction.agenda.mutualityEffectivity(
+                state, positivePrediction.meeting, info, reportCharacter
+            )
+            assertTrue(kotlin.math.abs(weakRaw) in 0.001..<2.0)
+            positivePrediction.meeting.currentAttention = 4
+            reportCharacter.preparedInfoKeys.add(info.name)
+            assertEquals(0, positivePrediction.agenda.effectivityScore(
+                state, positivePrediction.meeting, info, reportCharacter
+            ))
+            assertTrue(AgendaSupportPlanner.recommendInformationKeys(state, report, listOf(positivePrediction)).isEmpty())
+            reportCharacter.preparedInfoKeys.remove(info.name)
+            positivePrediction.meeting.currentAttention = 0
+            info.life = 0.0
             assertEquals(
                 AgendaSupportPlanner.recommendInformationKeys(state, report),
                 AgendaSupportPlanner.recommendInformationKeys(state, report, positivePredictions)
@@ -303,13 +316,13 @@ class AgendaSupportPlannerTest {
                 type = InformationType.RESOURCES, tgtPlace = party.workplace.name,
                 creationTime = state.time, tgtTime = state.time
             ).apply {
-                life = ReadOnly.const("InfoLifetime") * 0.2
+                life = 0.0
                 knownTo.add(supporter)
             }
             state.characters.getValue(supporter).stats.apply { ethos = 10; pathos = 10 }
             state.addInformation(info)
             state.characters.getValue(supporter).preparedInfoKeys.add(info.name)
-            assertTrue(agenda.effectivityScore(state, meeting, info, state.characters.getValue(supporter)) > 0.0)
+            assertTrue(agenda.effectivityScore(state, meeting, info, state.characters.getValue(supporter)) > 0)
             assertEquals(supporter, leaderNextSpeaker(state, meeting, leader))
             state.setMutuality(opponent, leader, 35.0 - state.getMutuality(opponent, leader))
             state.setMutuality(supporter, leader, 35.0 - state.getMutuality(supporter, leader))

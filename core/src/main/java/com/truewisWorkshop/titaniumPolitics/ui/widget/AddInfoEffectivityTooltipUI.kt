@@ -8,7 +8,9 @@ import com.badlogic.gdx.utils.Align
 import com.rafaskoberg.gdx.typinglabel.TypingLabel
 import com.titaniumPolitics.game.core.AgendaEffectivityEvaluation
 import com.titaniumPolitics.game.core.AgendaEffectivityReason
+import com.titaniumPolitics.game.core.Information
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.ui.InformationDetails
 import ktx.scene2d.Scene2DSkin.defaultSkin
 import ktx.scene2d.image
 import ktx.scene2d.scene2d
@@ -16,6 +18,7 @@ import ktx.scene2d.stack
 import ktx.scene2d.table
 
 private fun effectivityContent(
+    information: Information,
     evaluation: AgendaEffectivityEvaluation,
     reasons: List<AgendaEffectivityReason>,
     width: Float,
@@ -30,9 +33,15 @@ private fun effectivityContent(
         setWidth(textWidth)
     }
     val title = heading(ReadOnly.prop("AddInfoEffectivityTooltipUI-Title"), 0.23f)
-    val score = heading(ReadOnly.prop("AddInfoEffectivityTooltipUI-Score").format(evaluation.effectivity), 0.2f)
+    val detailText = buildList {
+        addAll(InformationDetails.lines(information))
+        information.resources.toHashMap().entries.sortedBy { it.key }.forEach { (name, amount) ->
+            add(ReadOnly.prop("InfoBubbleUI-tooltip-resource").format(ReadOnly.itemProp(name), amount))
+        }
+    }.joinToString("\n")
+    val details = heading(detailText, 0.2f)
     val reasonText = reasons.joinToString("\n") { reason ->
-        val color = if (reason.effectivity > 0.0) "{COLOR=GREEN}" else "{COLOR=RED}"
+        val color = if (reason.effectivity > 0.0) "{COLOR=BLUE}" else "{COLOR=RED}"
         val template = ReadOnly.prop(reason.localizationKey)
         color + if (reason.arguments.isEmpty()) template else template.format(*reason.arguments.toTypedArray())
     }
@@ -45,9 +54,10 @@ private fun effectivityContent(
         setWidth(textWidth)
     }
     val titleHeight = title.prefHeight
-    val scoreHeight = score.prefHeight
+    val detailsHeight = details.prefHeight
+    val scoreHeight = 12f
     val reasonHeight = reasonLabel.prefHeight
-    val height = maxOf(minimumHeight, padding * 2 + titleHeight + scoreHeight + reasonHeight)
+    val height = maxOf(minimumHeight, padding * 2 + detailsHeight + 8f + titleHeight + scoreHeight + reasonHeight)
     return scene2d.table {
         addActor(scene2d.image("TooltipShadow10p") {
             it.width = width + 100f
@@ -64,9 +74,11 @@ private fun effectivityContent(
             image("PanelDottedShade700x700")
             table {
                 top().left().pad(padding)
+                add(details).size(textWidth, detailsHeight).left().padBottom(8f)
+                row()
                 add(title).size(textWidth, titleHeight).left()
                 row()
-                add(score).size(textWidth, scoreHeight).left()
+                add(SegmentedValueUI(evaluation.effectivity)).height(scoreHeight).left()
                 row()
                 add(reasonLabel).size(textWidth, reasonHeight).top().left()
             }
@@ -79,11 +91,12 @@ private fun effectivityContent(
 }
 
 class AddInfoEffectivityTooltipUI(
+    information: Information,
     evaluation: AgendaEffectivityEvaluation,
     reasons: List<AgendaEffectivityReason>,
     width: Float = 350f,
     height: Float = 300f
-) : Tooltip<Table>(effectivityContent(evaluation, reasons, width, height)) {
+) : Tooltip<Table>(effectivityContent(information, evaluation, reasons, width, height)) {
     init {
         manager.initialTime = 0.5f
     }

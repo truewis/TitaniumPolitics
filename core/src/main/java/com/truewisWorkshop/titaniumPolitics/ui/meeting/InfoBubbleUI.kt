@@ -7,6 +7,7 @@ import com.titaniumPolitics.game.core.Information
 import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.ui.widget.SimpleTextTooltipUI
+import com.titaniumPolitics.game.ui.widget.SegmentedValueUI
 import ktx.scene2d.KTable
 import ktx.scene2d.container
 import ktx.scene2d.image
@@ -16,8 +17,13 @@ class InfoBubbleUI(
     val info: Information,
     presenter: String?,
     private val sharedBeforePlayerJoined: Boolean = false,
+    effectivity: Int? = null,
     onClick: () -> Unit
 ) : Table(), KTable {
+    private val effectivityTable = Table()
+    private var displayedEffectivity: Int? = null
+    private var effectivityUI: SegmentedValueUI? = null
+
     init {
         val presenterName = presenter?.let(ReadOnly::charProp)
             ?: ReadOnly.prop("InfoBubbleUI-tooltip-unknown-presenter")
@@ -68,14 +74,33 @@ class InfoBubbleUI(
                     if (this@InfoBubbleUI.sharedBeforePlayerJoined) MeetingInformationVisuals.UNKNOWN_ICON
                     else MeetingInformationVisuals.icon(this@InfoBubbleUI.info.type)
                 )
-                size(32f)
+                size(48f)
+            }
+            if (!this@InfoBubbleUI.sharedBeforePlayerJoined && effectivity != null) {
+                this@InfoBubbleUI.setEffectivity(effectivity)
+                container(this@InfoBubbleUI.effectivityTable) {
+                    align(com.badlogic.gdx.utils.Align.bottom)
+                    padBottom(3f)
+                }
             }
         }
         setSize(WIDTH, HEIGHT)
     }
 
+    fun setEffectivity(value: Int, scales: Map<Int, Float> = emptyMap()) {
+        if (sharedBeforePlayerJoined) return
+        if (displayedEffectivity != value) {
+            displayedEffectivity = value
+            effectivityTable.clearChildren()
+            val ui = SegmentedValueUI(value, unitWidth = 13.5f, height = 9f)
+            effectivityUI = ui
+            effectivityTable.add(ui)
+        }
+        effectivityUI?.setSegmentScales(scales)
+    }
+
     companion object {
-        const val WIDTH = 54f
-        const val HEIGHT = 54f
+        const val WIDTH = 81f
+        const val HEIGHT = 81f
     }
 }
