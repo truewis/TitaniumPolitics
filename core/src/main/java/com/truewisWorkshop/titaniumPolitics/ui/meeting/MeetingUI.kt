@@ -10,7 +10,6 @@ import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.InputListener
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.actions.Actions
-import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction
 import com.badlogic.gdx.scenes.scene2d.ui.Container
 import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.Label
@@ -328,6 +327,8 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
 
     private fun prepareMeeting(meeting: Meeting) {
         if (agendaPositionsMeetingId == meeting.ID) return
+        cancelMutualityAnimations()
+        mutualityArrows.clear()
         cancelResolutionNotices()
         clearAgendaPersuasivenessFeedback()
         agendaPositions.clear()
@@ -339,6 +340,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     override fun act(delta: Float) {
         val meeting = gameState.player.currentMeeting
         if (!isVisible || meeting == null || meeting.ID != agendaPositionsMeetingId) {
+            cancelMutualityAnimations()
             cancelResolutionNotices()
             barAnimations.clear()
             super.act(delta)
@@ -389,11 +391,19 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     }
 
     override fun setParent(parent: Group?) {
-        if (parent == null) cancelResolutionNotices()
+        if (parent == null) {
+            cancelMutualityAnimations()
+            cancelResolutionNotices()
+        }
         super.setParent(parent)
     }
 
-    val mutualityArrows = mutableListOf<MutualityArrowUI>()
+    private val mutualityArrows = mutableListOf<MutualityArrowUI>()
+    private val activeMutualityArrows = mutableListOf<MutualityArrowUI>()
+
+    private fun cancelMutualityAnimations() {
+        activeMutualityArrows.toList().forEach { it.finish() }
+    }
 
     fun findPortrait(characterName: String): Actor? {
         return findSpeechTarget<Actor>(characterName, speakerPortrait, portraits) {
@@ -406,15 +416,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     }
 
     fun showMutualityArrows(char1: String, char2: String, delta: Double, reason: String?) {
-        // 기존 화살표 제거(화면에서만)
-        mutualityArrows.forEach { it.remove() }
-
-        // 새 화살표 생성 및 애니메이션
-        val fromPortrait = findPortrait(char1) ?: return
-        val toPortrait = findPortrait(char2) ?: return
-        val arrow = MutualityArrowUI(fromPortrait, toPortrait, delta.toFloat())
-        mutualityArrows.add(arrow)
-        addActor(arrow)
+        val meeting = gameState.player.currentMeeting ?: return
         //There are gradually increasing mutuality changes that do not need speech display.
         if (delta > 1)
             reason?.let {
@@ -438,36 +440,53 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
                     ))
                 }
             }
-//            addAnimation(
-//                Actions.run {
-//                    arrow.addAction(
-//                        SequenceAction(
-//                            Actions.fadeIn(0.2f),
-//                            Actions.delay(0.4f),
-//                            Actions.fadeOut(0.2f),
-//                            Actions.run {
-//                                arrow.visibleForReplay = false
-//                            }
-//                        )
-//                    )
-//                }
-//            )
 
+        val finished = CountDownLatch(1)
+        val error = AtomicReference<Throwable>()
+        val start = {
+            try {
+                if (stage != null && isVisible && gameState.player.currentMeeting === meeting) {
+                    prepareMeeting(meeting)
+                    placeCharacterPortrait()
+                    val arrow = MutualityArrowUI(
+                        this,
+                        source = { findPortraitImage(char2) },
+                        destination = { findPortraitImage(char1) },
+                        delta = delta.toFloat()
+                    ) {
+                        activeMutualityArrows.remove(it)
+                        finished.countDown()
+                    }
+                    mutualityArrows.add(arrow)
+                    activeMutualityArrows.add(arrow)
+                    addActor(arrow)
+                } else {
+                    finished.countDown()
+                }
+            } catch (e: Throwable) {
+                error.set(e)
+                finished.countDown()
+            }
+        }
+        if (Thread.currentThread() === renderThread) start() else Gdx.app.postRunnable(start)
+        if (Thread.currentThread() !== renderThread) {
+            finished.await()
+            error.get()?.let { throw it }
+        } else {
+            error.get()?.let { throw it }
+        }
+    }
 
-//        if (mutualityChanges.isNotEmpty())
-//            flushAnimation()
+    private fun findPortraitImage(character: String): Image? = when (val portrait = findPortrait(character)) {
+        is PortraitUI -> portrait.portrait.portrait
+        is HeadPortraitUI -> portrait.portrait.portrait
+        else -> null
     }
 
     fun replayMutualityArrows() {
-        mutualityArrows.filter { it.visibleForReplay }.forEach { arrow ->
-            arrow.clearActions()
-            arrow.addAction(
-                SequenceAction(
-                    Actions.alpha(1f),
-                    Actions.delay(2f),
-                    Actions.alpha(0f)
-                )
-            )
+        mutualityArrows.filter { it !in activeMutualityArrows }.forEach { arrow ->
+            arrow.restart()
+            activeMutualityArrows.add(arrow)
             addActor(arrow)
         }
     }

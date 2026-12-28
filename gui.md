@@ -76,6 +76,9 @@ the atlas textures.
 - Quest and meeting-objective outcomes also use queued blocking notices, pausing meeting animations while visible.
 - Quest detail markers track additions while the window is closed. Task rows animate their preferred height so the
   `VerticalGroup` slides adjacent rows, and outcome animations wait while blocking screens cover the task list.
+- Mutuality effects resolve portrait images by character at draw time and convert their current coordinates into
+  meeting coordinates. Their `ShapeDrawer` paths animate before the destination reaction; negative reactions hide and
+  redraw the portrait temporarily, restoring it on completion or cancellation.
 
 ## Scrolling, zoom and culling
 
