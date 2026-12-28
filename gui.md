@@ -73,6 +73,7 @@ the atlas textures.
   agendas until their animation finishes. Post simulation callbacks to the application thread before changing actors.
 - Agenda resolution notices wait for their bar animation, then pause meeting animations and the engine thread until
   the player dismisses the queued `BlockingWarningUI` notice. The notice describes the applied or rejected effect.
+- Quest and meeting-objective outcomes also use queued blocking notices, pausing meeting animations while visible.
 
 ## Scrolling, zoom and culling
 

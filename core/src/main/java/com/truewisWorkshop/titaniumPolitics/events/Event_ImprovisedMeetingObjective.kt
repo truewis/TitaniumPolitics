@@ -31,18 +31,6 @@ class Event_ImprovisedMeetingObjective(val meetingId: String) : EventObject("Mee
         )
     }
 
-    override fun injectParent(gameState: com.titaniumPolitics.game.core.GameState) {
-        super.injectParent(gameState)
-        val meeting = gameState.ongoingMeetings[meetingId]
-        if (meeting != null) {
-            val objective = resolveObjective(meeting)
-            targetCharacter = objective.targetCharacter
-            targetParty = objective.targetParty
-            objectiveKind = objective.kind
-            startMutuality = objective.startMutuality
-        }
-    }
-
     override fun exec(a: Int, b: Int) {
         val meeting = parent.ongoingMeetings[meetingId] ?: run {
             deactivate(false)

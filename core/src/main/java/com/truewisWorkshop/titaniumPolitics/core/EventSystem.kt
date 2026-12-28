@@ -46,6 +46,9 @@ class EventSystem : GameStateElement() {
     @Transient
     val failedQuests = arrayListOf<Quest>()
 
+    @Transient
+    val onQuestResolved = arrayListOf<(Quest, Boolean) -> Unit>()
+
     //Utility function called once when a new game starts.
     fun newGame() {
         add(Event_PrologueAlinaAccident())
@@ -90,14 +93,14 @@ class EventSystem : GameStateElement() {
 
     fun registerMeetingObjective(meeting: Meeting) {
         if (parent.playerName !in meeting.currentCharacters) return
-        if (dataBase.any { it is Event_ImprovisedMeetingObjective && it.meetingId == meeting.ID && it.active }) return
+        if ((dataBase + tmpdataBase).any { it is Event_ImprovisedMeetingObjective && it.meetingId == meeting.ID && it.active }) return
         val event = Event_ImprovisedMeetingObjective(meeting.ID)
         event.injectParent(parent)
         add(event)
     }
 
     fun failMeetingObjectivesForMeeting(meeting: Meeting) {
-        dataBase.filterIsInstance<Event_ImprovisedMeetingObjective>()
+        (dataBase + tmpdataBase).filterIsInstance<Event_ImprovisedMeetingObjective>()
             .filter { it.meetingId == meeting.ID && it.active }
             .forEach { it.deactivate(false) }
     }
@@ -113,7 +116,7 @@ class EventSystem : GameStateElement() {
             toRemove.add(quest)
         }
         activeQuests.removeAll(toRemove)//I am afraid of set equality check, so I used list here.
-
+        toRemove.forEach { quest -> onQuestResolved.toList().forEach { it(quest, success) } }
     }
 
     override fun injectParent(gameState: GameState) {
@@ -271,12 +274,16 @@ class EventSystem : GameStateElement() {
 
         // Register a listener to trigger party dramas from meeting actions (~5% chance per action).
         gameState.onMeetingAction += { action ->
-            if (Random.nextDouble() < 0.05) {
-                gameState.ongoingMeetings.values.firstOrNull { action.sbjCharacter in it.currentCharacters }
-                    ?.let { meeting ->
-                        dataBase.filter { it.active }.forEach { event -> event.execInMeeting(meeting) }
+            gameState.ongoingMeetings.values.firstOrNull { action.sbjCharacter in it.currentCharacters }
+                ?.let { meeting ->
+                    (dataBase + tmpdataBase).filterIsInstance<Event_ImprovisedMeetingObjective>()
+                        .filter { it.active && it.meetingId == meeting.ID }
+                        .forEach { it.execInMeeting(meeting) }
+                    if (Random.nextDouble() < 0.05) {
+                        dataBase.filter { it.active && it !is Event_ImprovisedMeetingObjective }
+                            .forEach { it.execInMeeting(meeting) }
                     }
-            }
+                }
         }
 
     }

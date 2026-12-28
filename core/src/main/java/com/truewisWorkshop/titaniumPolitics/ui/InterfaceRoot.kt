@@ -88,7 +88,7 @@ class InterfaceRoot(val gameState: GameState) : Table(defaultSkin), KTable {
             add(ApparatusInfoUI())
             add(InformationDetailUI())
             add(CharacterDetailUI())
-            add(QuestDetailUI())
+            add(QuestDetailUI(this@InterfaceRoot.gameState))
             add(MeetingSummaryWindowUI())
             add(GraphInfoUI())
 

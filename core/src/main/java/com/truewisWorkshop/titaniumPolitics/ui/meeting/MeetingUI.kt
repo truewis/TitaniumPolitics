@@ -345,7 +345,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             super.act(delta)
             return
         }
-        if (resolutionNoticeVisible) return
+        if (resolutionNoticeVisible || BlockingWarningUI.instance.pausesMeetingAnimations) return
         super.act(delta)
         val completed = barAnimations.advance(delta)
         currentAgendas.forEach { bubble ->

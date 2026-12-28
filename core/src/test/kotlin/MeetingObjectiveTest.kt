@@ -3,13 +3,18 @@ package com.titaniumPolitics.game
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.EventSystem
+import com.titaniumPolitics.game.core.AgendaType
+import com.titaniumPolitics.game.core.MeetingAgenda
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.gameActions.JoinMeeting
+import com.titaniumPolitics.game.core.gameActions.Wait
 import com.titaniumPolitics.game.debugTools.Logger
 import com.titaniumPolitics.game.events.Event_ImprovisedMeetingObjective
+import com.titaniumPolitics.game.events.Event_Hans1
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import java.io.File
 import java.nio.file.Files
@@ -47,6 +52,37 @@ class MeetingObjectiveTest {
             val joinMeeting = JoinMeeting(state.playerName, meeting.place, state)
             assertTrue(joinMeeting.isValid())
             joinMeeting.execute()
+            val outcomes = mutableListOf<Pair<String, Boolean>>()
+            state.eventSystem.onQuestResolved += { quest, success ->
+                assertFalse(state.eventSystem.activeQuests.contains(quest))
+                outcomes.add(quest.name to success)
+            }
+            state.eventSystem.registerMeetingObjective(meeting)
+            assertEquals(1, state.eventSystem.activeQuests.count { it.isImprovised && it.meetingId == meeting.ID })
+            state.eventSystem.failMeetingObjectivesForMeeting(meeting)
+            assertEquals(listOf(false), outcomes.map { it.second })
+            state.eventSystem.failMeetingObjectivesForMeeting(meeting)
+            assertEquals(1, outcomes.size)
+
+            val other = state.activeCharacters.keys.first {
+                it != state.playerName && "robot" !in state.characters.getValue(it).trait
+            }
+            state.setMutuality(state.playerName, other, 100.0)
+            state.setMutuality(other, state.playerName, 100.0)
+            player.hunger = 50.0
+            player.thirst = 50.0
+            meeting.currentCharacters.add(other)
+            state.eventSystem.registerMeetingObjective(meeting)
+            state.characters.keys.forEach { character ->
+                listOf(AgendaType.PRAISE, AgendaType.DENOUNCE, AgendaType.FIRE_MANAGER).forEach { type ->
+                    meeting.agendas.add(MeetingAgenda(type, state.playerName, hashMapOf("character" to character)))
+                }
+            }
+            state.onMeetingAction.forEach { it(Wait(state.playerName, meeting.place, state)) }
+            assertEquals(listOf(false, true), outcomes.map { it.second })
+
+            meeting.agendas.clear()
+            state.eventSystem.registerMeetingObjective(meeting)
             state.time += 1
 
             val objectives = state.eventSystem.activeQuests.filter {
@@ -70,5 +106,27 @@ class MeetingObjectiveTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun questResolutionNotifiesOnceWithRecordedOutcome() {
+        ReadOnly.setLocale(Locale.ENGLISH)
+        val state = GameState()
+        state.eventSystem.injectParent(state)
+        val results = mutableListOf<Pair<String, Boolean>>()
+        state.eventSystem.onQuestResolved += { quest, success ->
+            assertFalse(quest in state.eventSystem.activeQuests)
+            assertEquals(state.time, quest.completionTime)
+            results.add(quest.name to success)
+        }
+        for (success in listOf(true, false)) {
+            val event = Event_Hans1()
+            event.injectParent(state)
+            event.deactivate(success)
+            event.deactivate(success)
+        }
+        assertEquals(listOf(true, false), results.map { it.second })
+        assertEquals(1, state.eventSystem.successfulQuests.size)
+        assertEquals(1, state.eventSystem.failedQuests.size)
     }
 }

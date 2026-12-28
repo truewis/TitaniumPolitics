@@ -41,6 +41,13 @@ class MeetingInformationVisualsTest {
                 }
                 assertTrue(!ReadOnly.prop("AgendaResolution-passed").contains("Unknown property"))
                 assertTrue(!ReadOnly.prop("AgendaResolution-rejected").contains("Unknown property"))
+                for (category in listOf("quest", "mission")) {
+                    for (outcome in listOf("completed", "failed")) {
+                        assertTrue(!ReadOnly.prop("QuestResolution-$category-$outcome").contains("Unknown property"))
+                    }
+                }
+                val questDescription = ReadOnly.prop("QuestResolution-description").format("Quest title", "Quest details")
+                assertTrue(questDescription.contains("Quest title") && questDescription.contains("Quest details"))
             }
         } finally {
             ReadOnly.setLocale(Locale.ENGLISH)
