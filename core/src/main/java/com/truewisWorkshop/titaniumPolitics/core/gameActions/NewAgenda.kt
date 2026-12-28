@@ -55,8 +55,7 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
             parent.eventSystem.registerMeetingObjective(meeting)
         }
 
-        //Attention is consumed.
-        meeting.currentAttention -= 1
+        meeting.currentAttention += MeetingAttention.agendaChange(agenda.type)
         meeting.legacyMutualityAttention = max(
             meeting.legacyMutualityAttention + (10 * sbjCharObj.will / ReadOnly.const("mutualityMax")).toInt() - 20,
             0

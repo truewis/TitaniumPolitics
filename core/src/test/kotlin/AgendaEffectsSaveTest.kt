@@ -5,9 +5,14 @@ import com.titaniumPolitics.game.core.GameSaveStorage
 import com.titaniumPolitics.game.core.MeetingAgenda
 import com.titaniumPolitics.game.core.AgendaType
 import com.titaniumPolitics.game.core.Information
+import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.Resources
 import com.titaniumPolitics.game.core.gameActions.AddInfo
+import com.titaniumPolitics.game.core.gameActions.Intercept
 import com.titaniumPolitics.game.core.gameActions.NewAgenda
+import com.titaniumPolitics.game.core.gameActions.Repair
+import com.titaniumPolitics.game.core.gameActions.UnofficialResourceTransfer
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -23,6 +28,153 @@ import java.util.Locale
 import kotlin.math.abs
 
 class AgendaEffectsSaveTest {
+    private fun withAttentionFixture(block: (GameState) -> Unit) {
+        val state = GameSaveStorage.decodeSavedGame(
+            File("../saves/fixtures/saveAgendaEffectsInteger.json").readText()
+        )
+        state.workingDirectory = File("build/agenda-attention-test").apply { mkdirs() }.path
+        Logger.gState = state
+        Logger.init()
+        try {
+            state.injectDependency()
+            block(state)
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
+    fun proposalsChangeAttentionAndClampAtBothEnds() = withAttentionFixture { state ->
+        val meeting = state.player.currentMeeting!!
+        val speaker = state.characters.getValue(meeting.currentSpeaker!!)
+        for ((type, start, expected) in listOf(
+            Triple(AgendaType.PRAISE, 2, 1),
+            Triple(AgendaType.DENOUNCE, 2, 3),
+            Triple(AgendaType.PRAISE, 0, 0),
+            Triple(AgendaType.DENOUNCE, 4, 4)
+        )) {
+            meeting.agendas.clear()
+            meeting.currentAttention = start
+            NewAgenda(speaker.name, speaker.place.name, state).apply {
+                agenda = MeetingAgenda(type, speaker.name)
+            }.executeProposal()
+            assertEquals(expected, meeting.currentAttention, "$type at $start")
+        }
+    }
+
+    @Test
+    fun interceptionAndInterestingProposalBothIncreaseAttention() = withAttentionFixture { state ->
+        val meeting = state.player.currentMeeting!!
+        val originalSpeaker = meeting.currentSpeaker!!
+        val interrupter = state.characters.getValue(meeting.currentCharacters.first { it != originalSpeaker })
+        meeting.currentAttention = 1
+        val action = Intercept(interrupter.name, interrupter.place.name, state).apply {
+            newAgenda = MeetingAgenda(
+                AgendaType.DENOUNCE, interrupter.name, hashMapOf("character" to originalSpeaker)
+            )
+        }
+        assertTrue(action.isValid())
+        action.execute()
+        assertEquals(3, meeting.currentAttention)
+        assertEquals(AgendaType.DENOUNCE, meeting.currentAgenda!!.type)
+    }
+
+    @Test
+    fun rejectingAnAgendaStacksBonusesBeforeClampingAndNotifiesObservers() = withAttentionFixture { state ->
+        val meeting = state.player.currentMeeting!!
+        val agenda = meeting.currentAgenda!!
+        val speaker = state.characters.getValue(meeting.currentSpeaker!!)
+        assertEquals(AgendaType.REQUEST, agenda.type)
+        meeting.currentAttention = 0
+        val entry = state.informations.entries.first { (key, info) ->
+            speaker.name in info.knownTo && key !in agenda.informationKeys &&
+                agenda.effectivity(state, meeting, info, speaker).first < 0
+        }
+        val action = AddInfo(speaker.name, speaker.place.name, entry.key, state)
+        val effectivityBeforeAction = action.effectivity()
+        agenda.persuasiveness = agenda.rejectThreshold + 1
+        var notified = false
+        state.onAgendaResolved += { _, actualAgenda, accepted ->
+            if (actualAgenda === agenda) {
+                assertTrue(!accepted)
+                assertEquals(1, meeting.currentAttention)
+                notified = true
+            }
+        }
+        action.execute()
+        assertTrue(notified)
+        assertEquals(1, meeting.currentAttention)
+        assertEquals(effectivityBeforeAction, meeting.informationEffectivities[entry.key])
+    }
+
+    @Test
+    fun opposingABoringAgendaWithoutRejectingItDoesNotChangeAttention() = withAttentionFixture { state ->
+        val meeting = state.player.currentMeeting!!
+        val speaker = state.characters.getValue(meeting.currentSpeaker!!)
+        val candidate = meeting.currentCharacters.first { it != speaker.name }
+        val agenda = MeetingAgenda(AgendaType.PRAISE, speaker.name, hashMapOf("character" to candidate))
+        meeting.agendas.clear()
+        meeting.agendas.add(agenda)
+        meeting.setCurrentAgenda(agenda)
+        meeting.currentAttention = 0
+        val info = Information(
+            author = "external-source", creationTime = state.time, type = InformationType.ACTION, tgtTime = state.time,
+            tgtPlace = meeting.place, tgtCharacter = candidate,
+            action = UnofficialResourceTransfer(candidate, meeting.place, meeting.place, false, Resources())
+        ).apply { knownTo.add(speaker.name) }
+        state.addInformation(info)
+        val action = AddInfo(speaker.name, speaker.place.name, info.name, state)
+        assertTrue(action.effectivity() in -2..-1)
+        agenda.persuasiveness = agenda.passThreshold - 1
+        action.execute()
+        assertTrue(meeting.agendas.any { it === agenda })
+        assertEquals(0, meeting.currentAttention)
+    }
+
+    @Test
+    fun rejectingAnInterestingAgendaAddsAllThreeAttentionPoints() = withAttentionFixture { state ->
+        val meeting = state.player.currentMeeting!!
+        val speaker = state.characters.getValue(meeting.currentSpeaker!!)
+        val candidate = meeting.currentCharacters.first { it != speaker.name }
+        val agenda = MeetingAgenda(AgendaType.DENOUNCE, speaker.name, hashMapOf("character" to candidate))
+        meeting.agendas.clear()
+        meeting.agendas.add(agenda)
+        meeting.setCurrentAgenda(agenda)
+        meeting.currentAttention = 0
+        val info = Information(
+            creationTime = state.time,
+            type = InformationType.ACTION,
+            tgtTime = state.time,
+            tgtPlace = meeting.place,
+            tgtCharacter = candidate,
+            action = Repair(candidate, meeting.place, "test-apparatus")
+        ).apply { knownTo.add(speaker.name) }
+        state.addInformation(info)
+        val action = AddInfo(speaker.name, speaker.place.name, info.name, state)
+        assertTrue(action.effectivity() < 0)
+        action.execute()
+        assertEquals(3, meeting.currentAttention)
+        assertTrue(meeting.ignoredAgendas.any { it == agenda })
+    }
+
+    @Test
+    fun supportingABoringAgendaLowersAttentionAfterComputingEffectivity() = withAttentionFixture { state ->
+        val meeting = state.player.currentMeeting!!
+        val agenda = meeting.currentAgenda!!
+        val speaker = state.characters.getValue(meeting.currentSpeaker!!)
+        assertEquals(AgendaType.REQUEST, agenda.type)
+        meeting.currentAttention = 4
+        val entry = state.informations.entries.first { (key, info) ->
+            speaker.name in info.knownTo && key !in agenda.informationKeys &&
+                agenda.effectivity(state, meeting, info, speaker).first > 0
+        }
+        val action = AddInfo(speaker.name, speaker.place.name, entry.key, state)
+        val preview = action.effectivity()
+        action.execute()
+        assertEquals(3, meeting.currentAttention)
+        assertEquals(preview, meeting.informationEffectivities[entry.key])
+    }
+
     @Test
     fun resolutionNotificationsAreEmittedOnceAfterEffectsAndRemoval() {
         val state = GameSaveStorage.decodeSavedGame(

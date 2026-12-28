@@ -5,6 +5,7 @@ import com.titaniumPolitics.game.core.AgendaType
 import com.titaniumPolitics.game.core.DowntimeTalkInstrumentation
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.InformationType
+import com.titaniumPolitics.game.core.MeetingAttention
 import com.titaniumPolitics.game.core.MutualityMatrix
 import com.titaniumPolitics.game.core.ReadOnly
 import kotlinx.serialization.Serializable
@@ -100,11 +101,12 @@ data class AddInfo(
             meeting.legacyMutualityAttention + (10 * legacyEffectivity * newsDegree * sbjCharObj.will / ReadOnly.const("mutualityMax")).toInt() - 20,
             0, 100
         )
-        meeting.currentAttention -= 1
         val targetAgenda = agenda
         val previousPersuasiveness = targetAgenda.persuasiveness
         targetAgenda.applyPersuasivenessDelta(sbjCharacter, effectivity)
         val persuasivenessDelta = targetAgenda.persuasiveness - previousPersuasiveness
+        val rejected = previousPersuasiveness > targetAgenda.rejectThreshold && targetAgenda.isRejected()
+        meeting.currentAttention += MeetingAttention.informationChange(targetAgenda.type, effectivity, rejected)
         if (persuasivenessDelta != 0) {
             parent.onAgendaPersuasivenessChanged.forEach {
                 it(meeting, targetAgenda, persuasivenessDelta)

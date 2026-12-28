@@ -136,7 +136,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
         isVisible = false
     }
     private val currentAgendaMarkerBaseAlpha = 0.9f
-    val currentAttention = Table()
+    private val currentAttention = AttentionMeterUI()
     val discussionTable: Stack
     val electionUIContainer = Container<ElectionUI>().apply {
         top().left().pad(20f)
@@ -230,11 +230,11 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             container(scene2d.table {
                 label(ReadOnly.prop("meeting-attention"), "docTitle") {
                     setFontScale(0.2f)
-                    color = Color.RED
+                    color = ATTENTION_COLOR
                     setAlignment(Align.center, Align.center)
                 }
                 row()
-                add(this@MeetingUI.currentAttention)
+                add(this@MeetingUI.currentAttention).size(ATTENTION_METER_WIDTH, ATTENTION_METER_HEIGHT)
             }) {
                 this.padTop(300f)
             }
@@ -322,8 +322,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             placeBubbles()
             bringAgendaPersuasivenessFeedbackToFront()
 
-            currentAttention.clearChildren()
-            currentAttention.add(com.titaniumPolitics.game.ui.widget.SegmentedValueUI(meeting.currentAttention))
+            currentAttention.setAttention(meeting.currentAttention)
         }
     }
 

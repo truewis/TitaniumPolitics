@@ -44,7 +44,8 @@ class SegmentedValueUI(
     threshold: Int = 0,
     unitWidth: Float = 12f,
     height: Float = 8f,
-    reverse: Boolean = false
+    reverse: Boolean = false,
+    fillColor: Color? = null
 ) : Table() {
     private val filledSegments = hashMapOf<Int, Actor>()
 
@@ -54,7 +55,7 @@ class SegmentedValueUI(
         val magnitude = abs(value.toLong())
         val negative = if (value != 0) value < 0 else threshold < 0
         val intensity = 0.75f + 0.25f * (magnitude.coerceAtMost(8).toFloat() / 8f)
-        val fill = if (negative) Color(intensity, 0.2f, 0.2f, 1f)
+        val fill = fillColor ?: if (negative) Color(intensity, 0.2f, 0.2f, 1f)
             else Color(0.2f, 0.5f, intensity, 1f)
         val barHeight = segmentedBarHeight(height)
         if (text != null) {
