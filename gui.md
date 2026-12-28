@@ -74,6 +74,8 @@ the atlas textures.
 - Agenda resolution notices wait for their bar animation, then pause meeting animations and the engine thread until
   the player dismisses the queued `BlockingWarningUI` notice. The notice describes the applied or rejected effect.
 - Quest and meeting-objective outcomes also use queued blocking notices, pausing meeting animations while visible.
+- Quest detail markers track additions while the window is closed. Task rows animate their preferred height so the
+  `VerticalGroup` slides adjacent rows, and outcome animations wait while blocking screens cover the task list.
 
 ## Scrolling, zoom and culling
 

@@ -114,6 +114,8 @@ class MeetingObjectiveTest {
         val state = GameState()
         state.eventSystem.injectParent(state)
         val results = mutableListOf<Pair<String, Boolean>>()
+        val added = mutableListOf<String>()
+        state.eventSystem.onQuestAdded += { added.add(it.name) }
         state.eventSystem.onQuestResolved += { quest, success ->
             assertFalse(quest in state.eventSystem.activeQuests)
             assertEquals(state.time, quest.completionTime)
@@ -122,10 +124,12 @@ class MeetingObjectiveTest {
         for (success in listOf(true, false)) {
             val event = Event_Hans1()
             event.injectParent(state)
+            event.injectParent(state)
             event.deactivate(success)
             event.deactivate(success)
         }
         assertEquals(listOf(true, false), results.map { it.second })
+        assertEquals(2, added.size)
         assertEquals(1, state.eventSystem.successfulQuests.size)
         assertEquals(1, state.eventSystem.failedQuests.size)
     }

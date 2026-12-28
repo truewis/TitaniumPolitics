@@ -1,9 +1,12 @@
 package com.titaniumPolitics.game.ui
 
+import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.scenes.scene2d.EventListener
-import com.badlogic.gdx.scenes.scene2d.actions.Actions
+import com.badlogic.gdx.scenes.scene2d.Touchable
+import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
+import com.badlogic.gdx.scenes.scene2d.ui.Stack
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.VerticalGroup
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener
@@ -18,8 +21,17 @@ import kotlinx.serialization.Transient
 import ktx.scene2d.*
 import ktx.scene2d.Scene2DSkin.defaultSkin
 
+internal const val MAX_VISIBLE_TASKS = 5
+
+internal fun <T> taskWindow(tasks: List<T>, removing: Int): List<T> =
+    tasks.take((MAX_VISIBLE_TASKS - removing).coerceIn(0, MAX_VISIBLE_TASKS))
+
 class TasksUI(var gameState: GameState) : Table(defaultSkin) {
     private val docList = VerticalGroup()
+    private val overflow = scene2d.label("...", "description") { setFontScale(0.2f) }
+    private data class TaskEntry(var quest: Quest, val slot: AnimatedTaskSlot, val container: Table)
+    private val entries = arrayListOf<TaskEntry>()
+    private var latestQuests = emptyList<Quest>()
 
     init {
         instance = this
@@ -37,65 +49,97 @@ class TasksUI(var gameState: GameState) : Table(defaultSkin) {
         gameState.updateUI += { it ->
             refreshDocList(it.eventSystem.activeQuests.toList())
         }
+        gameState.eventSystem.onQuestResolved += { quest, success ->
+            if (!quest.isImprovised) Gdx.app.postRunnable {
+                latestQuests = latestQuests.filterNot { it.event === quest.event }
+                entries.firstOrNull { it.quest.event === quest.event }?.slot?.remove(success)
+                reconcile()
+            }
+        }
+        refreshDocList(gameState.eventSystem.activeQuests.toList())
     }
 
     fun refreshDocList(quests: List<Quest>) {
-        docList.clear()
+        latestQuests = quests.filter { !it.isImprovised }
+        reconcile()
+    }
 
-        quests.filter { !it.isImprovised }.forEach { quest ->
-            docList.addActor(scene2d.table {
-                left()
-                //Number label with icon
-                add(QuestMarker(quest)).size(50f)
-                    .also {
-                        it.actor.addListener(object : ClickListener() {
-                            override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
-                                openQuestDetail(quest)
-                            }
-                        })
-                    }
-                table {
-                    it.fill()
-                    it.left()
-                    label(quest.name, "description") {
-                        it.left()
-                        setAlignment(Align.left)
-                        setFontScale(0.2f)
-                    }
-                    addAction(
-                        //Blinking effect for all quests, as an eyecatcher.
-                        Actions.forever(
-                            Actions.sequence(
-                                Actions.alpha(0.5f, 0.5f),
-                                Actions.alpha(1f, 0.5f)
-                            )
-                        )
-                    )
+    private fun reconcile() {
+        var wanted = taskWindow(latestQuests, entries.count { it.slot.removing })
+        entries.filter { entry -> !entry.slot.removing && wanted.none { it.event === entry.quest.event } }
+            .forEach { it.slot.remove(null) }
+        wanted = taskWindow(latestQuests, entries.count { it.slot.removing })
 
-                }
-                //Display due time if it exists
-                val dueTime = quest.dueTime
-                if (dueTime != null) {
-                    add(TimeAmountUI(dueTime - gameState.time))
-                }
-
-                addListener(object : ClickListener() {
-                    override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
-                        openQuestDetail(quest)
-                    }
-                })
-                quest.display?.run {
-                    row()
-                    val additionalTable = table { }
-                    invoke(additionalTable)
-                }
-                quest.getTooltip()?.run {
-                    addListener(this)
-                }
-
-            })
+        wanted.forEach { quest ->
+            val existing = entries.firstOrNull { it.quest.event === quest.event }
+            if (existing == null && entries.size < MAX_VISIBLE_TASKS) {
+                addEntry(quest)
+            } else if (existing != null && !existing.slot.removing) {
+                existing.quest = quest
+                populateEntry(existing)
+            }
         }
-        isVisible = quests.isNotEmpty()
+
+        val hasOverflow = latestQuests.any { quest ->
+            entries.none { !it.slot.removing && it.quest.event === quest.event }
+        }
+        if (hasOverflow && overflow.parent == null) docList.addActor(overflow)
+        if (!hasOverflow && overflow.parent != null) overflow.remove()
+        isVisible = entries.isNotEmpty()
+    }
+
+    private fun addEntry(quest: Quest) {
+        val highlight = Image(defaultSkin.getDrawable("white-pixel")).apply {
+            color.a = 0f
+            touchable = Touchable.disabled
+        }
+        val container = Table()
+        val stack = Stack().apply {
+            add(highlight)
+            add(container)
+        }
+        lateinit var entry: TaskEntry
+        val slot = AnimatedTaskSlot(stack, highlight) {
+            docList.removeActor(entry.slot)
+            entries.remove(entry)
+            reconcile()
+        }
+        entry = TaskEntry(quest, slot, container)
+        entries.add(entry)
+        populateEntry(entry)
+        val index = if (overflow.parent == docList) docList.children.size - 1 else docList.children.size
+        docList.addActorAt(index, slot)
+    }
+
+    private fun populateEntry(entry: TaskEntry) {
+        val quest = entry.quest
+        entry.container.clear()
+        entry.container.add(scene2d.table {
+            left()
+            add(QuestMarker(quest).apply { touchable = Touchable.disabled }).size(50f)
+            label(quest.name, "description") {
+                it.left()
+                setAlignment(Align.left)
+                setFontScale(0.2f)
+            }
+            quest.dueTime?.let { dueTime -> add(TimeAmountUI(dueTime - gameState.time)) }
+            addListener(object : ClickListener() {
+                override fun clicked(event: com.badlogic.gdx.scenes.scene2d.InputEvent?, x: Float, y: Float) {
+                    openQuestDetail(quest)
+                }
+            })
+            quest.display?.let {
+                row()
+                val additionalTable = table { }
+                it(additionalTable)
+            }
+            quest.getTooltip()?.let { addListener(it) }
+        }).growX()
+    }
+
+    override fun act(delta: Float) {
+        if (BlockingWarningUI.instance.isVisible || QuestDetailUI.instance.isVisible || DialogueUI.instance.isVisible) return
+        super.act(delta)
     }
 
     private fun openQuestDetail(quest: Quest) {

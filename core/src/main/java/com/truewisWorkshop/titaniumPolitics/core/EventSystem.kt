@@ -49,6 +49,9 @@ class EventSystem : GameStateElement() {
     @Transient
     val onQuestResolved = arrayListOf<(Quest, Boolean) -> Unit>()
 
+    @Transient
+    val onQuestAdded = arrayListOf<(Quest) -> Unit>()
+
     //Utility function called once when a new game starts.
     fun newGame() {
         add(Event_PrologueAlinaAccident())
@@ -83,12 +86,14 @@ class EventSystem : GameStateElement() {
     }
 
     fun updateQuest(event: IQuestEventObject, quest: Quest) {
+        val isNew = activeQuests.none { it.event === event }
         quest.parent = parent
         quest.event = event
         if (activeQuests.any { it.name == quest.name }) {
             activeQuests.removeIf { it.name == quest.name }
         }
         activeQuests.add(quest)
+        if (isNew) onQuestAdded.toList().forEach { it(quest) }
     }
 
     fun registerMeetingObjective(meeting: Meeting) {
