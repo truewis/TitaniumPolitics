@@ -33,7 +33,14 @@ class MeetingInformationVisualsTest {
                     val agenda = MeetingAgenda(type, "author")
                     assertTrue(!AgendaPresentation.title(agenda).contains("Unknown property"), "$locale $type title")
                     assertTrue(!AgendaPresentation.description(agenda).contains("Unknown property"), "$locale $type description")
+                    for (passed in listOf(true, false)) {
+                        val result = AgendaPresentation.resolutionDescription(agenda, passed)
+                        assertTrue(!result.contains("Unknown property"), "$locale $type $passed: $result")
+                        assertTrue(result.contains(AgendaPresentation.title(agenda)))
+                    }
                 }
+                assertTrue(!ReadOnly.prop("AgendaResolution-passed").contains("Unknown property"))
+                assertTrue(!ReadOnly.prop("AgendaResolution-rejected").contains("Unknown property"))
             }
         } finally {
             ReadOnly.setLocale(Locale.ENGLISH)
@@ -104,6 +111,24 @@ class MeetingInformationVisualsTest {
         assertEquals("actor", AgendaPresentation.targetCharacter(agenda))
         agenda.attachedRequest = Request(Wait("other", "market"), hashSetOf("first", "second"))
         assertNull(AgendaPresentation.targetCharacter(agenda))
+    }
+
+    @Test
+    fun resolutionDescribesTheRequestedActionAndRecipient() {
+        try {
+            for (locale in listOf(Locale.ENGLISH, Locale.KOREAN)) {
+                ReadOnly.setLocale(locale)
+                val agenda = MeetingAgenda(AgendaType.REQUEST, "Rui", attachedRequest =
+                    Request(Wait("Rui", "market"), hashSetOf("Rui")))
+                val description = AgendaPresentation.resolutionDescription(agenda, true)
+                assertTrue(description.contains(ReadOnly.charProp("Rui")))
+                assertTrue(description.contains(ReadOnly.placeProp("market")))
+                assertTrue(description.contains(ReadOnly.prop("Wait")))
+                assertTrue(!description.contains("Unknown property"), description)
+            }
+        } finally {
+            ReadOnly.setLocale(Locale.ENGLISH)
+        }
     }
 
     @Test

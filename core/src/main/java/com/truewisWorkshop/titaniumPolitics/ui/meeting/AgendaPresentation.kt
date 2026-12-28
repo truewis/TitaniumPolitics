@@ -36,4 +36,17 @@ internal object AgendaPresentation {
                 ReadOnly.getAllPropsFromBundle("ui").getProperty(it, it)
             }
             ?: agenda.subjectParams["policy"]?.let { ReadOnly.prop("policy-$it") }
+
+    fun resolutionDescription(agenda: MeetingAgenda, passed: Boolean): String = buildList {
+        add(title(agenda) + (subject(agenda)?.let { " ($it)" } ?: ""))
+        agenda.attachedRequest?.let { request ->
+            add(ReadOnly.prop("AgendaResolution-requestDetails").format(
+                request.issuedTo.sorted().joinToString { ReadOnly.charProp(it) },
+                ReadOnly.prop(request.action::class.simpleName!!),
+                ReadOnly.placeProp(request.action.tgtPlace)
+            ))
+        }
+        add(ReadOnly.prop(if (passed) "AgendaResolution-effect-${key(agenda.type)}" else "AgendaResolution-rejectedEffect"))
+        add(ReadOnly.prop(if (passed) "AgendaResolution-passedWill" else "AgendaResolution-rejectedWill"))
+    }.joinToString("\n")
 }

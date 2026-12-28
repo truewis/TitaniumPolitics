@@ -101,6 +101,9 @@ class GameState {
     @Transient
     val onAgendaPersuasivenessChanged = arrayListOf<(Meeting, MeetingAgenda, Int) -> Unit>()
 
+    @Transient
+    val onAgendaResolved = arrayListOf<(Meeting, MeetingAgenda, Boolean) -> Unit>()
+
     //This is a list of functions that will be called when the game starts.
     @Transient
     val onStart = arrayListOf<() -> Unit>()

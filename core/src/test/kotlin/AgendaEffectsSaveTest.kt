@@ -24,6 +24,75 @@ import kotlin.math.abs
 
 class AgendaEffectsSaveTest {
     @Test
+    fun resolutionNotificationsAreEmittedOnceAfterEffectsAndRemoval() {
+        val state = GameSaveStorage.decodeSavedGame(
+            File("../saves/fixtures/saveAgendaEffectsInteger.json").readText()
+        )
+        state.workingDirectory = File("build/agenda-resolution-notification-test").apply { mkdirs() }.path
+        Logger.gState = state
+        Logger.init()
+        try {
+            state.injectDependency()
+            val meeting = state.player.currentMeeting!!
+            meeting.agendas.clear()
+            val passed = MeetingAgenda(AgendaType.PROOF_OF_WORK, state.playerName, persuasiveness = 3)
+            val rejected = MeetingAgenda(AgendaType.PROOF_OF_WORK, state.playerName, persuasiveness = -1)
+            meeting.agendas.addAll(listOf(passed, rejected))
+            val notices = mutableListOf<Pair<MeetingAgenda, Boolean>>()
+            state.onAgendaResolved += { actualMeeting, agenda, accepted ->
+                assertTrue(actualMeeting === meeting)
+                assertTrue(meeting.agendas.none { it === agenda })
+                assertTrue(if (accepted) meeting.passedAgendas.any { it == agenda }
+                    else meeting.ignoredAgendas.any { it == agenda })
+                notices.add(agenda to accepted)
+            }
+            meeting.resolveAgendasByPersuasiveness(state)
+            assertEquals(listOf(passed to true, rejected to false), notices)
+            meeting.resolveAgendasByPersuasiveness(state)
+            assertEquals(2, notices.size)
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
+    fun resolutionNotificationSeesEvidenceSharedWithMeetingParticipants() {
+        val state = GameSaveStorage.decodeSavedGame(
+            File("../saves/fixtures/saveAgendaEffectsInteger.json").readText()
+        )
+        state.workingDirectory = File("build/agenda-resolution-evidence-test").apply { mkdirs() }.path
+        Logger.gState = state
+        Logger.init()
+        try {
+            state.injectDependency()
+            val meeting = state.player.currentMeeting!!
+            val agenda = meeting.currentAgenda!!
+            val speaker = state.characters.getValue(meeting.currentSpeaker!!)
+            val presented = meeting.agendas.flatMap { it.informationKeys }.toSet()
+            val entry = state.informations.entries.first { (key, info) ->
+                state.playerName in info.knownTo && key !in presented &&
+                    agenda.effectivity(state, meeting, info, speaker).first != 0
+            }
+            val action = AddInfo(speaker.name, speaker.place.name, entry.key, state)
+            val delta = action.effectivity()
+            agenda.persuasiveness = if (delta > 0) agenda.passThreshold - 1 else agenda.rejectThreshold + 1
+            entry.value.knownTo.removeAll(meeting.currentCharacters - speaker.name)
+            var called = false
+            state.onAgendaResolved += { _, actualAgenda, _ ->
+                if (actualAgenda === agenda) {
+                    called = true
+                    assertTrue(entry.value.knownTo.containsAll(meeting.currentCharacters))
+                    assertTrue(entry.key in agenda.informationKeys)
+                }
+            }
+            action.execute()
+            assertTrue(called)
+        } finally {
+            state.destroy()
+        }
+    }
+
+    @Test
     fun oldActiveMeetingIsRejectedButNewMeetingRoundTrips() {
         val oldSave = File("../saves/fixtures/saveAgendaEffects.json").readText()
         assertThrows(GameSaveStorage.LegacyActiveMeetingException::class.java) {

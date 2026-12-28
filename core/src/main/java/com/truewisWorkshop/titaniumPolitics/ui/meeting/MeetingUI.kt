@@ -122,7 +122,13 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     val currentAgendas = arrayListOf<AgendaBubbleUI>()
     private val informationArms = InformationArmsLayer()
     private val informationPositions = hashMapOf<String, Pair<Float, Float>>()
+    private val renderThread = Thread.currentThread()
     private val barAnimations = MeetingBarAnimations()
+    private data class ResolutionNotice(
+        val meeting: Meeting, val agenda: MeetingAgenda, val passed: Boolean, val finished: CountDownLatch
+    )
+    private val resolutionNotices = ArrayDeque<ResolutionNotice>()
+    private var resolutionNoticeVisible = false
     private var improvisedQuestUI: Table? = null
     val currentAgendaMarker = scene2d.image("BadgeRound") {
         setSize(165f, 165f)
@@ -173,6 +179,20 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
                     refresh(meeting)
                     showAgendaPersuasivenessFeedback(agenda, delta)
                 }
+            }
+        }
+        gameState.onAgendaResolved += { meeting, agenda, passed ->
+            if (gameState.playerName in meeting.currentCharacters) {
+                val finished = CountDownLatch(1)
+                Gdx.app.postRunnable {
+                    if (stage != null && isVisible && gameState.player.currentMeeting === meeting) {
+                        prepareMeeting(meeting)
+                        resolutionNotices.addLast(ResolutionNotice(meeting, agenda, passed, finished))
+                    } else {
+                        finished.countDown()
+                    }
+                }
+                if (Thread.currentThread() !== renderThread) finished.await()
             }
         }
         //Listen for mutuality changes between characters in the current meeting.
@@ -267,8 +287,10 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             updateImprovisedQuestDisplay(meeting)
             //Remove all bubbles before placing them again.
             removeBubbles()
-            val visibleAgendas = meeting.agendas.toList() +
-                barAnimations.activeAgendas.filter { animated -> meeting.agendas.none { it === animated } }
+            val visibleAgendas = meeting.agendas.toMutableList()
+            (barAnimations.activeAgendas + resolutionNotices.map { it.agenda }).forEach { animated ->
+                if (visibleAgendas.none { it === animated }) visibleAgendas.add(animated)
+            }
             visibleAgendas.forEach {
                 val agendaUI = AgendaBubbleUI(it, barAnimations.agendaValue(it) ?: it.persuasiveness)
                 agendaUI.setPersuasiveness(
@@ -307,6 +329,7 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
 
     private fun prepareMeeting(meeting: Meeting) {
         if (agendaPositionsMeetingId == meeting.ID) return
+        cancelResolutionNotices()
         clearAgendaPersuasivenessFeedback()
         agendaPositions.clear()
         informationPositions.clear()
@@ -315,12 +338,15 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
     }
 
     override fun act(delta: Float) {
-        super.act(delta)
         val meeting = gameState.player.currentMeeting
         if (!isVisible || meeting == null || meeting.ID != agendaPositionsMeetingId) {
+            cancelResolutionNotices()
             barAnimations.clear()
+            super.act(delta)
             return
         }
+        if (resolutionNoticeVisible) return
+        super.act(delta)
         val completed = barAnimations.advance(delta)
         currentAgendas.forEach { bubble ->
             bubble.setPersuasiveness(
@@ -332,7 +358,40 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             val value = barAnimations.infoValue(bubble.info.name) ?: meeting.informationEffectivities[bubble.info.name]
             if (value != null) bubble.setEffectivity(value, barAnimations.infoScales(bubble.info.name))
         }
-        if (completed.any { finished -> meeting.agendas.none { it === finished } }) refresh(meeting)
+        val notice = resolutionNotices.firstOrNull()
+        if (notice != null && barAnimations.agendaValue(notice.agenda) == null) {
+            resolutionNoticeVisible = true
+            try {
+                BlockingWarningUI.instance.displayNotice(
+                    ReadOnly.prop(if (notice.passed) "AgendaResolution-passed" else "AgendaResolution-rejected"),
+                    AgendaPresentation.resolutionDescription(notice.agenda, notice.passed)
+                ) {
+                    val removed = resolutionNotices.remove(notice)
+                    if (removed) resolutionNoticeVisible = false
+                    notice.finished.countDown()
+                    if (removed && gameState.player.currentMeeting === notice.meeting) refresh(notice.meeting)
+                }
+            } catch (error: Throwable) {
+                resolutionNotices.removeFirst()
+                resolutionNoticeVisible = false
+                notice.finished.countDown()
+                throw error
+            }
+        }
+        if (completed.any { finished ->
+                meeting.agendas.none { it === finished } && resolutionNotices.none { it.agenda === finished }
+            }) refresh(meeting)
+    }
+
+    private fun cancelResolutionNotices() {
+        resolutionNotices.forEach { it.finished.countDown() }
+        resolutionNotices.clear()
+        resolutionNoticeVisible = false
+    }
+
+    override fun setParent(parent: Group?) {
+        if (parent == null) cancelResolutionNotices()
+        super.setParent(parent)
     }
 
     val mutualityArrows = mutableListOf<MutualityArrowUI>()

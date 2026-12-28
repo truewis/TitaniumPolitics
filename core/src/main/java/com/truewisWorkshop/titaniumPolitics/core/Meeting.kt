@@ -207,6 +207,7 @@ class Meeting(
         val agendasToResolve = agendas.filter { it.isConstructed() || it.isRejected() }
 
         agendasToResolve.forEach { agenda ->
+            val passed = agenda.isConstructed()
             if (agenda.type == AgendaType.REQUEST || agenda.type == AgendaType.PROMISE) {
                 agenda.attachedRequest?.let {
                     RequestInstrumentation.record(
@@ -219,7 +220,7 @@ class Meeting(
                     )
                 }
             }
-            if (agenda.isConstructed()) {
+            if (passed) {
                 NewAgenda.agendaOneShotEffect(this, agenda, agenda.author, gameState)
                 passedAgendas += copyAgendaForSummary(agenda)
                 gameState.setMutuality(
@@ -254,6 +255,7 @@ class Meeting(
                 }
             }
             removeAgenda(agenda)
+            gameState.onAgendaResolved.toList().forEach { it(this, agenda, passed) }
         }
     }
 

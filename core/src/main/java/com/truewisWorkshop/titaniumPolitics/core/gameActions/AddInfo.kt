@@ -110,7 +110,6 @@ data class AddInfo(
                 it(meeting, targetAgenda, persuasivenessDelta)
             }
         }
-        meeting.resolveAgendasByPersuasiveness(parent)
         val newlyInformed = meeting.currentCharacters - parent.informations[infoKey]!!.knownTo
         parent.informations[infoKey]!!.knownTo.addAll(meeting.currentCharacters)
         DowntimeTalkInstrumentation.recordSharedInformation(
@@ -120,6 +119,7 @@ data class AddInfo(
             infoKey,
             newlyInformed
         )
+        meeting.resolveAgendasByPersuasiveness(parent)
         super.execute()
     }
 

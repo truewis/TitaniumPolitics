@@ -71,6 +71,8 @@ the atlas textures.
 - `MeetingBarAnimations` tracks visual progress and bounce ages separately from game state. `MeetingUI` applies
   those scales each frame and carries animation state across bubble rebuilds, including briefly retaining resolved
   agendas until their animation finishes. Post simulation callbacks to the application thread before changing actors.
+- Agenda resolution notices wait for their bar animation, then pause meeting animations and the engine thread until
+  the player dismisses the queued `BlockingWarningUI` notice. The notice describes the applied or rejected effect.
 
 ## Scrolling, zoom and culling
 
