@@ -9,6 +9,7 @@ import com.rafaskoberg.gdx.typinglabel.TypingLabel
 import com.titaniumPolitics.game.core.AgendaEffectivityEvaluation
 import com.titaniumPolitics.game.core.AgendaEffectivityReason
 import com.titaniumPolitics.game.core.Information
+import com.titaniumPolitics.game.core.AttentionPreview
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.ui.InformationDetails
 import ktx.scene2d.Scene2DSkin.defaultSkin
@@ -21,6 +22,7 @@ private fun effectivityContent(
     information: Information,
     evaluation: AgendaEffectivityEvaluation,
     reasons: List<AgendaEffectivityReason>,
+    attention: AttentionPreview,
     width: Float,
     minimumHeight: Float
 ): Table {
@@ -53,11 +55,20 @@ private fun effectivityContent(
         wrap = true
         setWidth(textWidth)
     }
+    val attentionLabel = TypingLabel("", defaultSkin, "description").apply {
+        setText(attentionPreviewText(attention))
+        skipToTheEnd()
+        setFontScale(0.2f)
+        setAlignment(Align.topLeft)
+        wrap = true
+        setWidth(textWidth)
+    }
     val titleHeight = title.prefHeight
     val detailsHeight = details.prefHeight
     val scoreHeight = 12f
     val reasonHeight = reasonLabel.prefHeight
-    val height = maxOf(minimumHeight, padding * 2 + detailsHeight + 8f + titleHeight + scoreHeight + reasonHeight)
+    val attentionHeight = attentionLabel.prefHeight
+    val height = maxOf(minimumHeight, padding * 2 + detailsHeight + 8f + titleHeight + scoreHeight + reasonHeight + 8f + attentionHeight)
     return scene2d.table {
         addActor(scene2d.image("TooltipShadow10p") {
             it.width = width + 100f
@@ -81,6 +92,8 @@ private fun effectivityContent(
                 add(SegmentedValueUI(evaluation.effectivity)).height(scoreHeight).left()
                 row()
                 add(reasonLabel).size(textWidth, reasonHeight).top().left()
+                row()
+                add(attentionLabel).size(textWidth, attentionHeight).top().left().padTop(8f)
             }
             image("Stroke500x500") {
                 setColor(0f, 0f, 0f, 1f)
@@ -90,13 +103,14 @@ private fun effectivityContent(
     }
 }
 
-class AddInfoEffectivityTooltipUI(
+internal class AddInfoEffectivityTooltipUI(
     information: Information,
     evaluation: AgendaEffectivityEvaluation,
     reasons: List<AgendaEffectivityReason>,
+    attention: AttentionPreview,
     width: Float = 350f,
     height: Float = 300f
-) : Tooltip<Table>(effectivityContent(information, evaluation, reasons, width, height)) {
+) : Tooltip<Table>(effectivityContent(information, evaluation, reasons, attention, width, height)) {
     init {
         manager.initialTime = 0.5f
     }

@@ -79,6 +79,11 @@ the atlas textures.
 - Mutuality effects resolve portrait images by character at draw time and convert their current coordinates into
   meeting coordinates. Their `ShapeDrawer` paths animate before the destination reaction; negative reactions hide and
   redraw the portrait temporarily, restoring it on completion or cancellation.
+- Mutuality and player health/will reactions independently have a 25% chance of speaking one of two localized
+  variants. Reaction keys use the character's speech-style bundle with `DefaultCharacter` fallback; player status
+  effects follow changes in the integer values shown by its meters and queue while another reaction is playing.
+- Meeting departure speech is shown before a leave or end action changes the meeting, so the departing character's
+  portrait remains available. `LeaveMeeting` lines come from character speech styles with the usual default fallback.
 
 ## Scrolling, zoom and culling
 

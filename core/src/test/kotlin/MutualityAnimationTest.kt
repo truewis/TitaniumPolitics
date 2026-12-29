@@ -115,4 +115,18 @@ class MutualityAnimationTest {
         assertTrue(second.isVisible)
         positive.finish()
     }
+
+    @Test
+    fun statusReactionStartsImmediatelyWithoutAnArrow() {
+        val owner = Group()
+        val target = Image()
+        var completions = 0
+        val effect = MutualityArrowUI(owner, null, { target }, -3f) { completions++ }
+        owner.addActor(effect)
+        effect.act(0.01f)
+        assertTrue(!target.isVisible)
+        effect.act(0.49f)
+        assertTrue(target.isVisible)
+        assertEquals(1, completions)
+    }
 }

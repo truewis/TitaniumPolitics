@@ -19,6 +19,7 @@ import com.titaniumPolitics.game.core.gameActions.Intercept
 import com.titaniumPolitics.game.ui.meeting.AgendaPresentation
 import com.titaniumPolitics.game.ui.widget.ActionSelectButton
 import com.titaniumPolitics.game.ui.widget.ActionSheetUI
+import com.titaniumPolitics.game.ui.widget.AttentionChangePreviewUI
 import com.titaniumPolitics.game.ui.widget.CharacterSelectButton
 import com.titaniumPolitics.game.ui.widget.PlaceSelectButton
 import com.titaniumPolitics.game.ui.widget.TitleLabel
@@ -30,17 +31,21 @@ import kotlin.collections.get
 class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit, val interceptMode: Boolean = false) :
     ActionSheetUI(if (interceptMode) "Intercept" else "NewAgendaTitle", gameState, actionCallback) {
     val sbjChar = gameState.characters[subject]!!
+    private val attentionPreview = AttentionChangePreviewUI(Color.BLACK)
     var agenda: MeetingAgenda? = null
         set(value) {
             field = value
-            if (value != null)
+            if (value != null) {
                 submitButton.refresh(if (interceptMode) {
                     Intercept(subject, tgtPlace, gameState).apply { newAgenda = value }
                 } else {
                     NewAgenda(subject, tgtPlace, gameState).apply { agenda = value }
                 })
-
-
+            }
+            val meeting = sbjChar.currentMeeting
+            attentionPreview.setPreview(if (value != null && meeting != null) {
+                MeetingAttention.agendaPreview(meeting.currentAttention, value.type, interceptMode)
+            } else null)
         }
     private var availableAgendas = arrayOf<AgendaType>()
     private val existingAgendaTable = scene2d.table {}
@@ -297,6 +302,8 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
                 //TODO: also make changes to NewAgenda.kt.
             }
             row()
+            add(this@NewAgendaUI.attentionPreview).center().padBottom(4f)
+            row()
             add(this@NewAgendaUI.submitButton).size(200f, 75f).fill()
 //            button {
 //                it.fill().size(300f, 100f)
@@ -342,6 +349,7 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
 
 
     fun refresh(gameState: GameState) {
+        hideAllAgendaDetailsTable()
         agendaSelectBox.clear()
         existingAgendaTable.clear()
         if (interceptMode) {
@@ -368,6 +376,9 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
                                 this@NewAgendaUI.hideAllAgendaDetailsTable()
                                 this@NewAgendaUI.submitButton.refresh(
                                     Intercept(this@NewAgendaUI.subject, this@NewAgendaUI.tgtPlace, gameState).apply { agendaIndex = index }
+                                )
+                                this@NewAgendaUI.attentionPreview.setPreview(
+                                    MeetingAttention.agendaPreview(meeting.currentAttention, null, intercept = true)
                                 )
                             }
                         })

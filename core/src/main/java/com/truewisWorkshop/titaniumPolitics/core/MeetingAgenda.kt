@@ -61,10 +61,11 @@ data class MeetingAgenda(
         } else if (delta < 0) {
             lastAttacker = actor
         }
-        persuasiveness = (persuasiveness + delta).coerceIn(
-            rejectThreshold, passThreshold
-        )
+        persuasiveness = persuasivenessAfter(delta)
     }
+
+    internal fun persuasivenessAfter(delta: Int): Int =
+        (persuasiveness + delta).coerceIn(rejectThreshold, passThreshold)
 
     fun isConstructed(): Boolean = persuasiveness >= passThreshold
     fun isRejected(): Boolean = persuasiveness <= rejectThreshold

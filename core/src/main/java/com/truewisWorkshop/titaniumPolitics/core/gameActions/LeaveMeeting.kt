@@ -13,6 +13,7 @@ data class LeaveMeeting(override val sbjCharacter: String, override val tgtPlace
 
     override fun execute() {
         val meeting = parent.characters[sbjCharacter]!!.currentMeeting!!
+        parent.onBeforeMeetingDeparture.toList().forEach { it(meeting, this) }
         val meetingName = parent.ongoingMeetings.filter { it.value == meeting }.keys.firstOrNull()
         meeting.currentCharacters.remove(sbjCharacter)
         if (sbjCharacter == parent.playerName) {

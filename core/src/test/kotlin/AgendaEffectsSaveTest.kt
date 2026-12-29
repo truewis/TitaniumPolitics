@@ -3,13 +3,17 @@ package com.titaniumPolitics.game
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.GameSaveStorage
 import com.titaniumPolitics.game.core.MeetingAgenda
+import com.titaniumPolitics.game.core.MeetingAttention
 import com.titaniumPolitics.game.core.AgendaType
 import com.titaniumPolitics.game.core.Information
 import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.Resources
+import com.titaniumPolitics.game.core.SpeechInterpreter
 import com.titaniumPolitics.game.core.gameActions.AddInfo
+import com.titaniumPolitics.game.core.gameActions.EndMeeting
 import com.titaniumPolitics.game.core.gameActions.Intercept
+import com.titaniumPolitics.game.core.gameActions.LeaveMeeting
 import com.titaniumPolitics.game.core.gameActions.NewAgenda
 import com.titaniumPolitics.game.core.gameActions.Repair
 import com.titaniumPolitics.game.core.gameActions.UnofficialResourceTransfer
@@ -44,6 +48,44 @@ class AgendaEffectsSaveTest {
     }
 
     @Test
+    fun meetingDepartureCallbacksRunBeforePlayerAndNpcLeave() {
+        for (isPlayer in listOf(true, false)) withAttentionFixture { state ->
+            val meeting = state.player.currentMeeting!!
+            val name = if (isPlayer) state.playerName else meeting.currentCharacters.first { it != state.playerName }
+            val action = LeaveMeeting(name, meeting.place, state)
+            val lines = mutableListOf<String>()
+            state.onBeforeMeetingDeparture += { actualMeeting, actualAction ->
+                assertTrue(actualMeeting === meeting)
+                assertTrue(actualAction === action)
+                assertTrue(name in meeting.currentCharacters)
+                assertTrue(state.characters.getValue(name).currentMeeting === meeting)
+                lines += SpeechInterpreter.actionLines(actualAction, state, actualMeeting).single().text
+            }
+            assertTrue(action.isValid())
+            action.execute()
+            assertEquals(listOf(ReadOnly.scriptForCharacter(name, "LeaveMeeting")), lines)
+            assertTrue(name !in meeting.currentCharacters)
+        }
+    }
+
+    @Test
+    fun meetingEndCallbackRunsBeforeMeetingDisappears() = withAttentionFixture { state ->
+        val meeting = state.player.currentMeeting!!
+        val action = EndMeeting(meeting.currentSpeaker!!, meeting.place, state)
+        var calls = 0
+        state.onBeforeMeetingDeparture += { actualMeeting, actualAction ->
+            assertTrue(actualMeeting === meeting)
+            assertTrue(actualAction === action)
+            assertTrue(state.player.currentMeeting === meeting)
+            calls++
+        }
+        assertTrue(action.isValid())
+        action.execute()
+        assertEquals(1, calls)
+        assertTrue(state.player.currentMeeting == null)
+    }
+
+    @Test
     fun proposalsChangeAttentionAndClampAtBothEnds() = withAttentionFixture { state ->
         val meeting = state.player.currentMeeting!!
         val speaker = state.characters.getValue(meeting.currentSpeaker!!)
@@ -55,10 +97,12 @@ class AgendaEffectsSaveTest {
         )) {
             meeting.agendas.clear()
             meeting.currentAttention = start
+            val preview = MeetingAttention.agendaPreview(start, type)
             NewAgenda(speaker.name, speaker.place.name, state).apply {
                 agenda = MeetingAgenda(type, speaker.name)
             }.executeProposal()
             assertEquals(expected, meeting.currentAttention, "$type at $start")
+            assertEquals(preview.after, meeting.currentAttention)
         }
     }
 
@@ -73,9 +117,11 @@ class AgendaEffectsSaveTest {
                 AgendaType.DENOUNCE, interrupter.name, hashMapOf("character" to originalSpeaker)
             )
         }
+        val preview = MeetingAttention.agendaPreview(meeting.currentAttention, action.newAgenda!!.type, intercept = true)
         assertTrue(action.isValid())
         action.execute()
         assertEquals(3, meeting.currentAttention)
+        assertEquals(preview.after, meeting.currentAttention)
         assertEquals(AgendaType.DENOUNCE, meeting.currentAgenda!!.type)
     }
 
@@ -93,11 +139,13 @@ class AgendaEffectsSaveTest {
         val action = AddInfo(speaker.name, speaker.place.name, entry.key, state)
         val effectivityBeforeAction = action.effectivity()
         agenda.persuasiveness = agenda.rejectThreshold + 1
+        val attentionPreview = MeetingAttention.informationPreview(meeting.currentAttention, agenda, effectivityBeforeAction)
         var notified = false
         state.onAgendaResolved += { _, actualAgenda, accepted ->
             if (actualAgenda === agenda) {
                 assertTrue(!accepted)
                 assertEquals(1, meeting.currentAttention)
+                assertEquals(attentionPreview.after, meeting.currentAttention)
                 notified = true
             }
         }

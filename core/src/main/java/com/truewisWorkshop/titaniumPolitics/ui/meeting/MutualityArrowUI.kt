@@ -16,12 +16,13 @@ import kotlin.math.sin
 
 internal class MutualityArrowUI(
     private val owner: Group,
-    private val source: () -> Image?,
+    private val source: (() -> Image?)?,
     private val destination: () -> Image?,
     private val delta: Float,
     private val onFinished: (MutualityArrowUI) -> Unit
 ) : Actor() {
     private val positive = delta > 0f
+    private val lineDuration = if (source == null) 0f else MUTUALITY_LINE_DURATION
     private val effectColor = if (positive) Color(0.2f, 1f, 0.3f, 1f) else Color(1f, 0.2f, 0.2f, 1f)
     private val number by lazy {
         Label(mutualityNumber(delta), defaultSkin, "docTitle").apply {
@@ -46,9 +47,9 @@ internal class MutualityArrowUI(
     override fun act(delta: Float) {
         super.act(delta)
         elapsed += delta
-        if (elapsed >= MUTUALITY_LINE_DURATION + MUTUALITY_REACTION_DURATION) {
+        if (elapsed >= lineDuration + MUTUALITY_REACTION_DURATION) {
             finish()
-        } else if (!positive && elapsed >= MUTUALITY_LINE_DURATION) {
+        } else if (!positive && elapsed >= lineDuration) {
             val target = destination()
             if (target !== hiddenPortrait) {
                 restorePortrait()
@@ -74,25 +75,28 @@ internal class MutualityArrowUI(
     }
 
     private fun drawEffect(batch: Batch, parentAlpha: Float) {
-        val from = source() ?: return
         val to = destination() ?: return
-        from.validate()
         to.validate()
-        val start = mutualityCenter(owner, from, from.imageX + from.imageWidth / 2f, from.imageY + from.imageHeight / 2f)
-            .add(x, y)
         val end = mutualityCenter(owner, to, to.imageX + to.imageWidth / 2f, to.imageY + to.imageHeight / 2f)
             .add(x, y)
-        val reaction = (elapsed - MUTUALITY_LINE_DURATION).coerceAtLeast(0f)
-        val alpha = if (elapsed < MUTUALITY_LINE_DURATION) 1f else 1f - reaction / MUTUALITY_REACTION_DURATION
-        val renderer = if (drawerBatch === batch) drawer!! else ShapeDrawer(batch, pixel).also {
-            drawer = it
-            drawerBatch = batch
+        val from = source?.invoke()
+        from?.validate()
+        val start = from?.let {
+            mutualityCenter(owner, it, it.imageX + it.imageWidth / 2f, it.imageY + it.imageHeight / 2f).add(x, y)
+        } ?: Vector2(end.x, end.y - 100f)
+        val reaction = (elapsed - lineDuration).coerceAtLeast(0f)
+        val alpha = if (elapsed < lineDuration) 1f else 1f - reaction / MUTUALITY_REACTION_DURATION
+        if (source != null && from != null) {
+            val renderer = if (drawerBatch === batch) drawer!! else ShapeDrawer(batch, pixel).also {
+                drawer = it
+                drawerBatch = batch
+            }
+            val lineColor = Color(effectColor).apply { a *= alpha * parentAlpha * color.a }
+            val points = mutualityLinePoints(start, end, positive, elapsed / lineDuration)
+            points.zipWithNext().forEach { (a, b) -> renderer.line(a.x, a.y, b.x, b.y, lineColor, 4f) }
         }
-        val lineColor = Color(effectColor).apply { a *= alpha * parentAlpha * color.a }
-        val points = mutualityLinePoints(start, end, positive, elapsed / MUTUALITY_LINE_DURATION)
-        points.zipWithNext().forEach { (a, b) -> renderer.line(a.x, a.y, b.x, b.y, lineColor, 4f) }
 
-        if (elapsed >= MUTUALITY_LINE_DURATION) {
+        if (elapsed >= lineDuration) {
             val bottomLeft = mutualityCenter(owner, to, to.imageX, to.imageY).add(x, y)
             val topRight = mutualityCenter(owner, to, to.imageX + to.imageWidth, to.imageY + to.imageHeight).add(x, y)
             val width = topRight.x - bottomLeft.x

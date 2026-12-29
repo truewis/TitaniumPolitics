@@ -15,6 +15,7 @@ import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.Scaling
 import com.titaniumPolitics.game.core.GameState
 import com.titaniumPolitics.game.core.MeetingAgenda
+import com.titaniumPolitics.game.core.MeetingAttention
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.gameActions.AddInfo
 import com.titaniumPolitics.game.core.gameActions.GameAction
@@ -22,6 +23,7 @@ import com.titaniumPolitics.game.ui.meeting.AgendaBubbleUI
 import com.titaniumPolitics.game.ui.meeting.MeetingInformationVisuals
 import com.titaniumPolitics.game.ui.widget.ActionSheetUI
 import com.titaniumPolitics.game.ui.widget.AddInfoEffectivityTooltipUI
+import com.titaniumPolitics.game.ui.widget.AttentionChangePreviewUI
 import com.titaniumPolitics.game.ui.widget.SegmentedValueUI
 import ktx.scene2d.Scene2DSkin.defaultSkin
 
@@ -29,6 +31,7 @@ class AddInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) 
     ActionSheetUI("AddInfoTitle", gameState, actionCallback) {
     private val dataTable = Table()
     private val agendaTable = Table()
+    private val attentionPreview = AttentionChangePreviewUI(Color.WHITE)
     private val sbjChar get() = gameState.characters[subject]!!
     lateinit var agenda: MeetingAgenda
 
@@ -44,11 +47,14 @@ class AddInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) 
         content.row()
         content.add(infoSelectPane).grow()
         content.row()
+        content.add(attentionPreview).center().padBottom(4f)
+        content.row()
         content.add(submitButton)
     }
 
     fun refresh() {
         submitButton.clearAction()
+        attentionPreview.setPreview(null)
         agendaTable.clear()
         dataTable.clear()
         agenda = sbjChar.currentMeeting?.currentAgenda ?: return
@@ -58,6 +64,7 @@ class AddInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) 
 
     fun refreshInfoOptions() {
         submitButton.clearAction()
+        attentionPreview.setPreview(null)
         dataTable.clear()
         val meeting = sbjChar.currentMeeting ?: return
         val presented = meeting.agendas.flatMap { it.informationKeys }.toSet()
@@ -73,6 +80,7 @@ class AddInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) 
             if (gameState.playerName !in info.knownTo || key in presented) return@forEach
             val evaluation = agenda.effectivityEvaluation(gameState, meeting, info, sbjChar)
             if (evaluation.effectivity == 0) return@forEach
+            val attention = MeetingAttention.informationPreview(meeting.currentAttention, agenda, evaluation.effectivity)
             count++
 
             val button = Button(style)
@@ -98,13 +106,15 @@ class AddInfoUI(val gameState: GameState, actionCallback: (GameAction) -> Unit) 
                 override fun changed(event: ChangeEvent?, actor: Actor?) {
                     if (button.isChecked) {
                         submitButton.refresh(AddInfo(subject, tgtPlace, infoKey = key, gameState))
+                        attentionPreview.setPreview(attention)
                     } else if (group.checked == null) {
                         submitButton.clearAction()
+                        attentionPreview.setPreview(null)
                     }
                 }
             })
             val reasons = gameState.getSignificantEffectivityReasons(agenda, meeting, info, sbjChar, evaluation)
-            button.addListener(AddInfoEffectivityTooltipUI(info, evaluation, reasons))
+            button.addListener(AddInfoEffectivityTooltipUI(info, evaluation, reasons, attention))
             val outlinedRow = Stack().apply {
                 add(button)
                 add(Image(defaultSkin.getDrawable("simpleBorderWhite")).apply {

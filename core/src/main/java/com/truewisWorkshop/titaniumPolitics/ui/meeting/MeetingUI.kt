@@ -24,7 +24,11 @@ import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.MeetingAgenda
 import com.titaniumPolitics.game.core.Party
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.ReactionKind
+import com.titaniumPolitics.game.core.ReactionSpeech
 import com.titaniumPolitics.game.core.SpeechInterpreter
+import com.titaniumPolitics.game.core.gameActions.EndMeeting
+import com.titaniumPolitics.game.core.gameActions.LeaveMeeting
 import com.titaniumPolitics.game.core.gameActions.Wait
 import com.titaniumPolitics.game.debugTools.Logger
 import com.titaniumPolitics.game.ui.AlertUI
@@ -205,11 +209,19 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
                     "MeetingUI: New mutuality reason detected between $char1 and $char2: $reason ($delta)",
                     Logger.LogLevel.INFO
                 )
-                showMutualityArrows(char1, char2, delta, reason)
+                showMutualityArrows(char1, char2, delta)
+            }
+        }
+        gameState.onBeforeMeetingDeparture += { meeting, action ->
+            if (isVisible && gameState.player.currentMeeting === meeting) {
+                refresh(meeting)
+                displaySpeechLines(SpeechInterpreter.actionLines(action, gameState, meeting))
             }
         }
         GameEngine.onBeforeNonPlayerCharacterAction += { action ->
-            if (isVisible && gameState.player.currentMeeting?.currentCharacters?.contains(action.sbjCharacter) ?: false && action !is Wait) {
+            if (isVisible && (gameState.player.currentMeeting?.currentCharacters?.contains(action.sbjCharacter) == true) &&
+                action !is Wait && action !is LeaveMeeting && action !is EndMeeting
+            ) {
                 Logger.write(
                     "MeetingUI: Non-player character action detected: ${action.sbjCharacter} performed ${action::class.simpleName}",
                     Logger.LogLevel.INFO
@@ -415,39 +427,25 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
         }
     }
 
-    fun showMutualityArrows(char1: String, char2: String, delta: Double, reason: String?) {
+    fun showMutualityArrows(char1: String, char2: String, delta: Double) {
         val meeting = gameState.player.currentMeeting ?: return
-        //There are gradually increasing mutuality changes that do not need speech display.
-        if (delta > 1)
-            reason?.let {
-                //Split reason by semicolon, first element is the reason key, rest are parameters.
-                val key = it.split(";")[0]
-                val params = it.split(";").drop(1)
-                displaySpeechLines(SpeechInterpreter.scriptedLines(
-                    primarySpeaker = char1,
-                    otherSpeaker = char2,
-                    key = "response-$key",
-                    styleSpeaker = char1,
-                    formatArgs = params.toTypedArray()
-                ))
-                if (ReadOnly.hasScript("response2-$key", char2)) {
-                    displaySpeechLines(SpeechInterpreter.scriptedLines(
-                        primarySpeaker = char2,
-                        otherSpeaker = char1,
-                        key = "response2-$key",
-                        styleSpeaker = char2,
-                        formatArgs = params.toTypedArray()
-                    ))
-                }
-            }
+        val line = ReactionSpeech.choose(char1, ReactionKind.MUTUALITY, delta)
+        val onRenderThread = Thread.currentThread() === renderThread
+        if (line != null && !onRenderThread) {
+            displaySpeechLines(listOf(SpeechInterpreter.SpeechLine(char1, line)))
+        }
 
         val finished = CountDownLatch(1)
         val error = AtomicReference<Throwable>()
-        val start = {
+        val start = start@{
             try {
                 if (stage != null && isVisible && gameState.player.currentMeeting === meeting) {
                     prepareMeeting(meeting)
                     placeCharacterPortrait()
+                    if (findPortraitImage(char1) == null || findPortraitImage(char2) == null) {
+                        finished.countDown()
+                        return@start
+                    }
                     val arrow = MutualityArrowUI(
                         this,
                         source = { findPortraitImage(char2) },
@@ -466,10 +464,27 @@ class MeetingUI(var gameState: GameState) : Table(defaultSkin), KTable {
             } catch (e: Throwable) {
                 error.set(e)
                 finished.countDown()
+                if (onRenderThread) throw e
             }
         }
-        if (Thread.currentThread() === renderThread) start() else Gdx.app.postRunnable(start)
-        if (Thread.currentThread() !== renderThread) {
+        if (onRenderThread) {
+            if (line != null && stage != null && isVisible && gameState.player.currentMeeting === meeting) {
+                prepareMeeting(meeting)
+                placeCharacterPortrait()
+                val speech = when (val portrait = findPortrait(char1)) {
+                    is PortraitUI -> portrait.speechUI
+                    is HeadPortraitUI -> portrait.speechUI
+                    else -> null
+                }
+                if (speech != null) {
+                    speech.displaySpeechSequence(listOf(SpeechUI.Line(line))) {
+                        if (it != null) throw it
+                        start()
+                    }
+                } else start()
+            } else start()
+        } else Gdx.app.postRunnable(start)
+        if (!onRenderThread) {
             finished.await()
             error.get()?.let { throw it }
         } else {
