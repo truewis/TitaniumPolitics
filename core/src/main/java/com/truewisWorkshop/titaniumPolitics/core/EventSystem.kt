@@ -2,6 +2,7 @@ package com.titaniumPolitics.game.core
 
 import com.titaniumPolitics.game.core.ReadOnly.IDTH
 import com.titaniumPolitics.game.events.*
+import com.titaniumPolitics.game.core.gameActions.NewAgenda
 import com.titaniumPolitics.game.ui.Quest
 import com.titaniumPolitics.game.ui.widget.SpeechUI
 import kotlinx.serialization.Serializable
@@ -15,12 +16,6 @@ class EventSystem : GameStateElement() {
     override val name: String
         get() = "EventSystem" //There is only one EventSystem object in the game.
     private val dataBase = arrayListOf<EventObject>()
-    @Transient
-    private val affectionResourceRequests = hashSetOf<Pair<String, String>>()
-    @Transient
-    private val affectionActionRequests = hashSetOf<Pair<String, String>>()
-    @Transient
-    private val affectionPoliticalSupportRequests = hashSetOf<Triple<String, String, String>>()
     @Transient
     private val bossThreats = hashSetOf<String>()
     @Transient
@@ -196,91 +191,32 @@ class EventSystem : GameStateElement() {
                     add(Event_ImprovePartyIntegrity(it.name))
 
             }
-            // Trigger affection events for characters who like the player
-            val likedCharacters = parent.characters.values.filter { char ->
-                parent.getMutNorm(char.name, parent.playerName) > 0.25 &&
-                    char.name != parent.playerName
-            }
-            val recentPlayerInfos = parent.informations.values.filter { info ->
-                parent.playerName in info.knownTo &&
-                    parent.time - info.tgtTime < 168 * IDTH
-            }
-            val resourceInfos = recentPlayerInfos.filter {
-                it.type == InformationType.RESOURCES && it.tgtCharacter != parent.playerName
-            }
-            val actionInfos = recentPlayerInfos.filter {
-                it.type == InformationType.ACTION || it.type == InformationType.APPARATUS
-            }
-            val negativeMutualityInfos = recentPlayerInfos.filter {
-                it.type == InformationType.PARTY_MUTUALITY && it.amount < 0
-            }
-            val firstPartyByMember = hashMapOf<String, Party>()
-            parent.parties.values.forEach { party ->
-                party.members.forEach { member ->
-                    firstPartyByMember.putIfAbsent(member, party)
-                }
-            }
-            likedCharacters.forEach { char ->
-                resourceInfos.forEach { info ->
-                    if (info.tgtCharacter != char.name &&
-                        (char.name to info.name) !in affectionResourceRequests
-                    ) {
-                        add(Event_AffectionResourceRequest(char.name, info.name))
-                    }
-                }
-
-                actionInfos.forEach { info ->
-                    if ((char.name to info.name) !in affectionActionRequests) {
-                        add(Event_AffectionActionRequest(char.name, info.name))
-                    }
-                }
-
-                val charParty = firstPartyByMember[char.name]
-                if (charParty != null) {
-                    negativeMutualityInfos.forEach { info ->
-                        if (Triple(char.name, charParty.name, info.name) !in affectionPoliticalSupportRequests) {
-                            add(Event_AffectionPoliticalSupport(char.name, charParty.name, info.name))
-                        }
-                    }
-                }
-            }
-
-            // Trigger threat events for characters who dislike the player
-            parent.characters.values.filter { char ->
-                parent.getMutNorm(char.name, parent.playerName) < -0.25 &&
-                    char.name != parent.playerName &&
-                    char.alive
-            }.forEach { char ->
-                // Determine relationship to player
-                val playerDivision = parent.player.division
-                val charDivision = char.division
-
-                val isCharBoss = charDivision?.leader == char.name && playerDivision?.leader == parent.playerName
-                val isCharDirectReport = playerDivision?.leader == parent.playerName &&
-                    playerDivision?.members?.contains(char.name) == true
-
-                when {
-                    // Boss threatening to fire
-                    isCharBoss && char.name !in bossThreats -> {
-                        add(Event_ThreatFromBoss(char.name))
-                    }
-                    // Direct report complaining
-                    isCharDirectReport && char.name !in reportComplaints -> {
-                        add(Event_ComplaintFromDirectReport(char.name))
-                    }
-                    // Peer threatening
-                    !isCharBoss && !isCharDirectReport &&
-                        char.name !in peerThreats -> {
-                        add(Event_ThreatFromPeer(char.name))
-                    }
-                }
-            }
         }
 
         // Register a listener to trigger party dramas from meeting actions (~5% chance per action).
         gameState.onMeetingAction += { action ->
             gameState.ongoingMeetings.values.firstOrNull { action.sbjCharacter in it.currentCharacters }
                 ?.let { meeting ->
+                    if (action is NewAgenda &&
+                        meeting.currentCharacters.contains(gameState.playerName) &&
+                        action.agenda.type == AgendaType.DENOUNCE &&
+                        action.agenda.subjectParams["character"] == gameState.playerName
+                    ) {
+                        val denouncer = action.sbjCharacter
+                        val denouncerObj = gameState.characters[denouncer]
+                        if (denouncerObj != null && denouncerObj.alive && denouncer != gameState.playerName) {
+                            val playerDivision = gameState.player.division
+                            val denouncerDivision = denouncerObj.division
+                            val isCharBoss = denouncerDivision?.leader == denouncer && playerDivision?.leader == gameState.playerName
+                            val isCharDirectReport = playerDivision?.leader == gameState.playerName &&
+                                playerDivision.members.contains(denouncer)
+                            when {
+                                isCharBoss && denouncer !in bossThreats -> add(Event_ThreatFromBoss(denouncer))
+                                isCharDirectReport && denouncer !in reportComplaints -> add(Event_ComplaintFromDirectReport(denouncer))
+                                !isCharBoss && !isCharDirectReport && denouncer !in peerThreats -> add(Event_ThreatFromPeer(denouncer))
+                            }
+                        }
+                    }
                     (dataBase + tmpdataBase).filterIsInstance<Event_ImprovisedMeetingObjective>()
                         .filter { it.active && it.meetingId == meeting.ID }
                         .forEach { it.execInMeeting(meeting) }
@@ -299,12 +235,6 @@ class EventSystem : GameStateElement() {
 
     private fun indexEvent(event: EventObject) {
         when (event) {
-            is Event_AffectionResourceRequest ->
-                affectionResourceRequests += (event.charName to event.infoKey)
-            is Event_AffectionActionRequest ->
-                affectionActionRequests += (event.charName to event.infoKey)
-            is Event_AffectionPoliticalSupport ->
-                affectionPoliticalSupportRequests += Triple(event.charName, event.partyKey, event.infoKey)
             is Event_ThreatFromBoss -> bossThreats += event.charName
             is Event_ComplaintFromDirectReport -> reportComplaints += event.charName
             is Event_ThreatFromPeer -> peerThreats += event.charName

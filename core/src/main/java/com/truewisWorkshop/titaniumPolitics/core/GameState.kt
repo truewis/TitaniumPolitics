@@ -107,6 +107,23 @@ class GameState {
     @Transient
     val onBeforeMeetingDeparture = arrayListOf<(Meeting, GameAction) -> Unit>()
 
+    @Transient
+    var playerBlockingStatus: String? = null
+
+    @Transient
+    var playerBlockingUntilTime: Int = -1
+
+    fun setPlayerBlockingStatus(status: String, duration: Int) {
+        if (duration <= 0) return
+        playerBlockingStatus = status
+        playerBlockingUntilTime = maxOf(playerBlockingUntilTime, time + duration)
+    }
+
+    fun clearPlayerBlockingStatus() {
+        playerBlockingStatus = null
+        playerBlockingUntilTime = -1
+    }
+
     //This is a list of functions that will be called when the game starts.
     @Transient
     val onStart = arrayListOf<() -> Unit>()

@@ -26,6 +26,22 @@ class ProgressBackgroundUI(var gameState: GameState) : Table(Scene2DSkin.default
                 setVisibleWithFade(false, status)
             }
         }
+        gameState.updateUI += { state ->
+            val blocking = state.playerBlockingStatus
+            if (blocking != null && state.time < state.playerBlockingUntilTime) {
+                if (!isVisible || status != blocking) {
+                    if (isVisible && status != blocking) {
+                        this@ProgressBackgroundUI.status = ""
+                    }
+                    setVisibleWithFade(true, blocking)
+                }
+            } else if (blocking != null && state.time >= state.playerBlockingUntilTime) {
+                if (isVisible && status == blocking) {
+                    setVisibleWithFade(false, status)
+                }
+                state.clearPlayerBlockingStatus()
+            }
+        }
         stack {
             it.grow()
             this@ProgressBackgroundUI.bkg = image("white-pixel") {

@@ -1,6 +1,8 @@
 package com.titaniumPolitics.game.events
 
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.Request
+import com.titaniumPolitics.game.core.gameActions.Arrest
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -12,8 +14,18 @@ class Event_PrologueCtrlerCall : EventObject(ReadOnly.questProp("PrologueCtrlerC
             if (parent.characters["ctrler"]!!.place.name != parent.player.place.name) {
                 parent.characters["ctrler"]!!.forceMoveToPlace(parent.player.place.name)
             }
-            onPlayDialogue("Prologue1")
-            parent.eventSystem.add(Event_PrologueYuhoaInvestigation())
+            val arrestRequest = Request(
+                action = Arrest(
+                    sbjCharacter = "Yuhoa",
+                    tgtPlace = parent.player.place.name,
+                    who = parent.playerName,
+                    destinationPlace = "safetyHeadquarters"
+                ),
+                issuedTo = hashSetOf("Yuhoa"),
+                origin = "event.PrologueCtrlerCall.arrest"
+            )
+            parent.registerRequest(arrestRequest)
+            parent.eventSystem.add(Event_PrologueYuhoaArrest(arrestRequest.name))
             deactivate()
         }
     }

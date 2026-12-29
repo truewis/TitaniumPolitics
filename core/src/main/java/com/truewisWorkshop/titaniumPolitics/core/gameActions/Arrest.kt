@@ -6,7 +6,12 @@ import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class Arrest(override val sbjCharacter: String, override val tgtPlace: String, var who: String) : GameAction() {
+data class Arrest(
+    override val sbjCharacter: String,
+    override val tgtPlace: String,
+    var who: String,
+    var destinationPlace: String? = null
+) : GameAction() {
     constructor(sbjCharacter: String, tgtPlace: String, who: String, gameState: GameState) : this(
         sbjCharacter,
         tgtPlace,
@@ -16,20 +21,25 @@ data class Arrest(override val sbjCharacter: String, override val tgtPlace: Stri
     }
 
     override fun execute() {
-        val nearestStation = parent.places.values
+        val destination = destinationPlace ?: parent.places.values
             .filter { it.name.contains("rescueStation") }
             .minByOrNull { parent.places[tgtPlace]!!.distanceTo(it.name) ?: Int.MAX_VALUE }?.name
             ?: "tavern" // Fallback if no rescue station exists.
-        val distance = parent.places[tgtPlace]!!.distanceTo(nearestStation) ?: 1
+        val distance = parent.places[tgtPlace]!!.distanceTo(destination) ?: 1
+        val duration = ReadOnly.constInt("MoveDuration") * distance
         parent.characters[who]?.let {
-            it.forceMoveToPlace(nearestStation)
+            it.forceMoveToPlace(destination)
+            it.frozen += duration
+            if (who == parent.playerName) {
+                parent.setPlayerBlockingStatus("UnderArrest", duration)
+            }
             Logger.write(
-                "${it.name} has been arrested and moved to $nearestStation.",
+                "${it.name} has been arrested and moved to $destination.",
                 Logger.LogLevel.ACTION_VERBOSE
             )
         }
-        sbjCharObj.forceMoveToPlace(nearestStation)
-        sbjCharObj.frozen += ReadOnly.constInt("MoveDuration") * distance
+        sbjCharObj.forceMoveToPlace(destination)
+        sbjCharObj.frozen += duration
     }
 
     override fun isValid(): Boolean {
