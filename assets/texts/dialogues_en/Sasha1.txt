@@ -1,7 +1,7 @@
 ENTER Sasha
 ENTER Rui
 Rui: Sasha. This stack of documents on your desk — are these worker petitions?
-Sasha, confused: I — yes. They're in the queue.
+Sasha, confused: I,{SLOW}......{ENDSLOW} — yes. They're in the queue.
 Rui: This one is dated six cycles ago.
 Sasha: The review process has steps. Each step has a waiting period.
 Rui, confused: The regulation says petitions must receive acknowledgment within two cycles.

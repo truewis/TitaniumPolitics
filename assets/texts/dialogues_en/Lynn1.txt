@@ -1,3 +1,4 @@
+(rui should have both resource information of her workplace and Lynn's action information of official resource transfer)
 ENTER Lynn
 ENTER Rui
 Rui: Lynn. These logistics reports — the resource intake numbers don't match the distribution records.
