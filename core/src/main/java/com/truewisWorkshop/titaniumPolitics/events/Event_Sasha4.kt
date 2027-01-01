@@ -21,6 +21,7 @@ class Event_Sasha4 : EventObject(ReadOnly.questProp("Sasha4-name"), true), IQues
             SimpleTextTooltipUI("Pending petitions: ${pendingRequestCount()}")
         }
     )
+    override val rewardProgressions = listOf("Management")
 
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "outerBarrierEast" &&
@@ -29,8 +30,11 @@ class Event_Sasha4 : EventObject(ReadOnly.questProp("Sasha4-name"), true), IQues
             parent.getMutuality("Sasha", parent.playerName) >= 30.0
         ) {
             onPlayDialogue("Sasha4")
-            parent.unlockProgression("Management")
+            rewardProgressions.forEach { parent.unlockProgression(it) }
             deactivate()
         }
     }
 }
+
+
+

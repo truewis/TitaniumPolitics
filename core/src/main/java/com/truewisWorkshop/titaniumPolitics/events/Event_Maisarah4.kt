@@ -26,6 +26,11 @@ class Event_Maisarah4(val searchFrom: Int) : EventObject(ReadOnly.questProp("Mai
             SimpleTextTooltipUI("Recent mining evidence: ${recentMiningEvidenceCount()}/2")
         }
     )
+    override val rewardProgressions = listOf(
+        "NewAgenda-AppointMeeting",
+        "NewAgenda-Nominate",
+        "NewAgenda-PolicyChange",
+    )
 
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "miningHeadquarters" &&
@@ -34,8 +39,11 @@ class Event_Maisarah4(val searchFrom: Int) : EventObject(ReadOnly.questProp("Mai
             parent.getMutuality("Maisarah", parent.playerName) >= 40.0
         ) {
             onPlayDialogue("Maisarah4")
-            parent.unlockProgression("NewAgenda")
+            rewardProgressions.forEach { parent.unlockProgression(it) }
             deactivate()
         }
     }
 }
+
+
+

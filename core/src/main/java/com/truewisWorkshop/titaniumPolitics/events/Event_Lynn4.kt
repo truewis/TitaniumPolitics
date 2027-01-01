@@ -15,6 +15,7 @@ class Event_Lynn4 : EventObject(ReadOnly.questProp("Lynn4-name"), true), IQuestE
         tgtPlace = "outerBarrierEast",
         tgtCharacters = listOf("Lynn"),
     )
+    override val rewardProgressions = listOf("UnofficialResourceTransfer")
 
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "outerBarrierEast" &&
@@ -22,8 +23,11 @@ class Event_Lynn4 : EventObject(ReadOnly.questProp("Lynn4-name"), true), IQuestE
             parent.getMutuality("Lynn", parent.playerName) >= 30.0
         ) {
             onPlayDialogue("Lynn4")
-            parent.unlockProgression("UnofficialResourceTransfer")
+            rewardProgressions.forEach { parent.unlockProgression(it) }
             deactivate()
         }
     }
 }
+
+
+

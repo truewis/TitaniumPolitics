@@ -392,7 +392,6 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
         // Maps requestable action names to the progression required to unlock them.
         // "Repair" is intentionally ungated: it is a basic engineering duty always available to request.
         val requestProgressionGates = mapOf(
-            "Examine" to "Examine",
             "UnofficialResourceTransfer" to "UnofficialResourceTransfer",
             "OfficialResourceTransfer" to "OfficialResourceTransfer",
             "Salary" to "Management",
@@ -414,8 +413,12 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
             "InvestigateAccidentScene",
             "ClearAccidentScene"
         ).filter { action ->
-            val required = requestProgressionGates[action]
-            required == null || gameState.progression.contains(required)
+            if (action == "Examine") {
+                gameState.progression.any { it in ProgressionKeys.EXAMINE_ANY }
+            } else {
+                val required = requestProgressionGates[action]
+                required == null || gameState.progression.contains(required)
+            }
         }
         actionSelButton.refreshList(unlockedRequestActions)
         promiseSelButton.also {
@@ -619,15 +622,26 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
     fun refreshAvailableAgendaList(gameState: GameState) {
         // Start with PRAISE, then unlock others based on player progression.
         availableAgendas = arrayOf(AgendaType.PRAISE)
+        val hasProgression = { key: String -> gameState.progression.contains(key) }
         if (gameState.progression.contains("Management")) {
             availableAgendas += AgendaType.REQUEST
         }
-        if (gameState.progression.contains("NewAgenda")) {
+        if (hasProgression(ProgressionKeys.NEW_AGENDA_PROOF_OF_WORK)) {
             availableAgendas += AgendaType.PROOF_OF_WORK
+        }
+        if (hasProgression(ProgressionKeys.NEW_AGENDA_DENOUNCE)) {
             availableAgendas += AgendaType.DENOUNCE
+        }
+        if (hasProgression(ProgressionKeys.NEW_AGENDA_PRAISE_PARTY)) {
             availableAgendas += AgendaType.PRAISE_PARTY
+        }
+        if (hasProgression(ProgressionKeys.NEW_AGENDA_DENOUNCE_PARTY)) {
             availableAgendas += AgendaType.DENOUNCE_PARTY
+        }
+        if (hasProgression(ProgressionKeys.NEW_AGENDA_PROMISE)) {
             availableAgendas += AgendaType.PROMISE
+        }
+        if (hasProgression(ProgressionKeys.NEW_AGENDA_APPOINT_MEETING)) {
             availableAgendas += AgendaType.APPOINT_MEETING
         }
         if (this@NewAgendaUI.sbjChar.currentMeeting == null)
@@ -635,13 +649,15 @@ class NewAgendaUI(val gameState: GameState, actionCallback: (GameAction) -> Unit
         val mt = this@NewAgendaUI.sbjChar.currentMeeting!!
 
         val party = gameState.parties[mt.involvedParty]
-        if (mt.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION && gameState.progression.contains("NewAgenda"))
+        if (mt.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION &&
+            hasProgression(ProgressionKeys.NEW_AGENDA_NOMINATE)
+        )
             availableAgendas += AgendaType.NOMINATE
         if (mt.involvedParty in listOf("cabinet", "division") && !party!!.isBudgetProposed && gameState.progression.contains("Management"))
             availableAgendas += AgendaType.BUDGET_PROPOSAL
         if (mt.type == Meeting.MeetingType.DIVISION_DAILY_CONFERENCE &&
             party?.let { it.type in setOf(Party.Type.DIVISION, Party.Type.WORKPLACE) && it.leader == subject } == true &&
-            gameState.progression.contains("NewAgenda")
+            hasProgression(ProgressionKeys.NEW_AGENDA_POLICY_CHANGE)
         ) {
             availableAgendas += AgendaType.POLICY_CHANGE
         }

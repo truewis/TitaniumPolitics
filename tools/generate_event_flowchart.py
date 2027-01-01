@@ -34,6 +34,9 @@ DEFAULT_OUTPUT = ROOT / "non_procedural_event_flowchart.png"
 EVENT_CLASS_RE = re.compile(r"class\s+(Event_[A-Za-z0-9_]+)\b")
 NEXT_EVENT_RE = re.compile(r"eventSystem\.add\(\s*(Event_[A-Za-z0-9_]+)\s*\(")
 NEW_GAME_RE = re.compile(r"add\(\s*(Event_[A-Za-z0-9_]+)\s*\(")
+PROGRESSION_REWARD_RE = re.compile(r'unlockProgression\(\s*"([^"]+)"\s*\)')
+REWARD_LIST_RE = re.compile(r"override\s+val\s+rewardProgressions\s*=\s*listOf\((.*?)\)", re.S)
+STRING_LITERAL_RE = re.compile(r'"([^"]+)"')
 
 
 PROCEDURAL_MARKERS = (
@@ -58,6 +61,7 @@ class EventInfo:
     name: str
     conditions: list[str]
     next_events: list[str]
+    rewards: list[str]
 
 
 def parse_args() -> argparse.Namespace:
@@ -229,7 +233,39 @@ def parse_event_file(path: Path, max_conditions: int) -> EventInfo | None:
     exec_body = extract_exec_body(text)
     conditions = extract_conditions_from_exec(exec_body, max_conditions=max_conditions)
     next_events = sorted(set(NEXT_EVENT_RE.findall(text)))
-    return EventInfo(name=name, conditions=conditions, next_events=next_events)
+    rewards = set(PROGRESSION_REWARD_RE.findall(exec_body))
+    for m in REWARD_LIST_RE.finditer(text):
+        rewards.update(STRING_LITERAL_RE.findall(m.group(1)))
+    rewards = sorted(rewards)
+    return EventInfo(name=name, conditions=conditions, next_events=next_events, rewards=rewards)
+
+
+def load_progression_labels() -> dict[str, str]:
+    path = ROOT / "assets" / "texts" / "ui.properties"
+    if not path.exists():
+        return {}
+    labels: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.startswith("Progression-"):
+            labels[key[len("Progression-"):]] = value.strip()
+    return labels
+
+
+def load_progression_learning_labels() -> dict[str, str]:
+    path = ROOT / "assets" / "texts" / "ui.properties"
+    if not path.exists():
+        return {}
+    labels: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.startswith("ProgressionLearn-"):
+            labels[key[len("ProgressionLearn-"):]] = value.strip()
+    return labels
 
 
 def parse_new_game_seeds(event_system_path: Path) -> set[str]:
@@ -520,6 +556,8 @@ def render_flowchart(
     output: Path,
 ) -> None:
     title_font, panel_font, node_font, cond_font, small_font = load_fonts()
+    progression_labels = load_progression_labels()
+    progression_learning = load_progression_learning_labels()
 
     nodes = set(event_infos.keys())
     components = weakly_connected_components(nodes, edges)
@@ -570,10 +608,11 @@ def render_flowchart(
         for n in comp:
             levels[depth[n]].append(n)
 
-        node_body: dict[str, tuple[list[str], list[str]]] = {}
+        node_body: dict[str, tuple[list[str], list[str], list[str]]] = {}
         node_h: dict[str, int] = {}
         title_line_h = 20
         cond_line_h = 16
+        reward_line_h = 16
         for node in comp:
             info = event_infos[node]
             conditions = info.conditions if info.conditions else ["(no explicit if-guard parsed)"]
@@ -581,8 +620,22 @@ def render_flowchart(
             cond_lines: list[str] = []
             for cond in conditions[:3]:
                 cond_lines.extend(wrap_lines(f"- {cond}", width=wrap_w))
-            node_body[node] = (title_lines, cond_lines)
-            node_h[node] = 5 * 2 + title_line_h * len(title_lines) + 3 + cond_line_h * len(cond_lines) + 4
+            reward_lines: list[str] = []
+            if info.rewards:
+                for reward_key in info.rewards:
+                    reward_label = progression_learning.get(
+                        reward_key, progression_labels.get(reward_key, reward_key)
+                    )
+                    reward_lines.extend(wrap_lines(f"* You learned how to {reward_label}", width=wrap_w))
+            node_body[node] = (title_lines, cond_lines, reward_lines)
+            node_h[node] = (
+                5 * 2 +
+                    title_line_h * len(title_lines) +
+                    3 +
+                    cond_line_h * len(cond_lines) +
+                    (4 + reward_line_h * len(reward_lines) if reward_lines else 0) +
+                    4
+                )
 
         node_slot: dict[str, int] = {}
         for d in sorted(levels):
@@ -621,7 +674,7 @@ def render_flowchart(
             level_top[d] = cursor_y
             cursor_y += level_heights[d] + (layer_gap_y if d != sorted_depths[-1] else 0)
 
-        placements: dict[str, tuple[int, int, int, int, list[str], list[str]]] = {}
+        placements: dict[str, tuple[int, int, int, int, list[str], list[str], list[str]]] = {}
         x_pad = 20
         for d in sorted_depths:
             for n in levels[d]:
@@ -629,8 +682,8 @@ def render_flowchart(
                 x = x_pad + slot * (node_w + node_gap_x)
                 h = node_h[n]
                 y = level_top[d] + (level_heights[d] - h) // 2
-                title_lines, cond_lines = node_body[n]
-                placements[n] = (x, y, x + node_w, y + h, title_lines, cond_lines)
+                title_lines, cond_lines, reward_lines = node_body[n]
+                placements[n] = (x, y, x + node_w, y + h, title_lines, cond_lines, reward_lines)
 
         total_h = cursor_y + panel_bottom_pad
 
@@ -690,7 +743,7 @@ def render_flowchart(
         placement_w = placement_max_x - placement_min_x
         x_shift = (panel_w - placement_w) // 2 - placement_min_x
 
-        for node, (rx0, ry0, rx1, ry1, title_lines, cond_lines) in panel["placements"].items():
+        for node, (rx0, ry0, rx1, ry1, title_lines, cond_lines, reward_lines) in panel["placements"].items():
             bx0 = x0 + rx0 + x_shift
             bx1 = x0 + rx1 + x_shift
             by0 = y0 + ry0
@@ -704,6 +757,11 @@ def render_flowchart(
             for line in cond_lines:
                 draw.text((bx0 + 6, ty), line, fill="black", font=cond_font)
                 ty += 16
+            if reward_lines:
+                ty += 4
+                for line in reward_lines:
+                    draw.text((bx0 + 6, ty), line, fill=(128, 0, 170), font=cond_font)
+                    ty += 16
             node_pos[node] = {
                 "top": ((bx0 + bx1) // 2, by0),
                 "bottom": ((bx0 + bx1) // 2, by1),

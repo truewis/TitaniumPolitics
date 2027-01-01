@@ -22,6 +22,7 @@ class Event_Hans4(val searchFrom: Int) : EventObject(ReadOnly.questProp("Hans4-n
         tgtPlace = "outerBarrierEast",
         tgtCharacters = listOf("Hans"),
     )
+    override val rewardProgressions = listOf("InvestigateAccident")
 
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "outerBarrierEast" &&
@@ -30,7 +31,7 @@ class Event_Hans4(val searchFrom: Int) : EventObject(ReadOnly.questProp("Hans4-n
             && parent.getMutuality("Hans", parent.playerName) >= 30.0
         ) {
             onPlayDialogue("Hans4")
-            parent.unlockProgression("InvestigateAccident")
+            rewardProgressions.forEach { parent.unlockProgression(it) }
             deactivate()
         }
     }

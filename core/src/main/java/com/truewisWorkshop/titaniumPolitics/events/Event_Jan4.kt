@@ -15,6 +15,10 @@ class Event_Jan4 : EventObject(ReadOnly.questProp("Jan4-name"), true), IQuestEve
         tgtPlace = "educationHeadquarters",
         tgtCharacters = listOf("Jan"),
     )
+    override val rewardProgressions = listOf(
+        "Examine-HR",
+        "Examine-Resources",
+    )
 
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "educationHeadquarters" &&
@@ -22,8 +26,11 @@ class Event_Jan4 : EventObject(ReadOnly.questProp("Jan4-name"), true), IQuestEve
             parent.getMutuality("Jan", parent.playerName) >= 20.0
         ) {
             onPlayDialogue("Jan4")
-            parent.unlockProgression("Examine")
+            rewardProgressions.forEach { parent.unlockProgression(it) }
             deactivate()
         }
     }
 }
+
+
+

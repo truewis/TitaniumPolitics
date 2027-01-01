@@ -25,6 +25,7 @@ class Event_Astinomis4 : EventObject(ReadOnly.questProp("Astinomis4-name"), true
             SimpleTextTooltipUI("Recent safety evidence: ${recentSafetyEvidenceCount()}/2")
         }
     )
+    override val rewardProgressions = listOf("InvestigateAccident")
 
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "safetyHeadquarters" &&
@@ -33,8 +34,9 @@ class Event_Astinomis4 : EventObject(ReadOnly.questProp("Astinomis4-name"), true
             recentSafetyEvidenceCount() >= 2
         ) {
             onPlayDialogue("Astinomis4")
-            parent.unlockProgression("InvestigateAccident")
+            rewardProgressions.forEach { parent.unlockProgression(it) }
             deactivate()
         }
     }
 }
+

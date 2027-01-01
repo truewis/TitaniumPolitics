@@ -121,9 +121,16 @@ class BlockingWarningUI(var gameState: GameState) : Table(Scene2DSkin.defaultSki
                     } else {
                         val category = if (quest.isImprovised) "mission" else "quest"
                         val outcome = if (success) "completed" else "failed"
+                        val rewards = if (success) quest.event.rewardProgressions else emptyList()
+                        val rewardText = if (rewards.isNotEmpty()) {
+                            val names = rewards.joinToString(", ") { localizedProgressionLearning(it) }
+                            "\n\n" + ReadOnly.prop("QuestResolution-rewards").format(names)
+                        } else {
+                            ""
+                        }
                         enqueue(Warning(
                             ReadOnly.prop("QuestResolution-$category-$outcome"),
-                            ReadOnly.prop("QuestResolution-description").format(quest.name, quest.description),
+                            ReadOnly.prop("QuestResolution-description").format(quest.name, quest.description) + rewardText,
                             finish, false, true
                         ))
                     }
@@ -143,6 +150,15 @@ class BlockingWarningUI(var gameState: GameState) : Table(Scene2DSkin.defaultSki
         } finally {
             if (Thread.currentThread() !== renderThread) questNoticeWaiters.remove(finished)
         }
+    }
+
+    private fun localizedProgressionLearning(progressionKey: String): String {
+        val learningKey = "ProgressionLearn-$progressionKey"
+        val learning = ReadOnly.prop(learningKey)
+        if (learning != "Unknown property [$learningKey]") return learning
+        val propKey = "Progression-$progressionKey"
+        val localized = ReadOnly.prop(propKey)
+        return if (localized == "Unknown property [$propKey]") progressionKey else localized.lowercase()
     }
 
     private fun enqueue(warning: Warning) {

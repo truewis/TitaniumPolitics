@@ -7,4 +7,7 @@ interface IQuestEventObject {
     @Transient
     val quest: Quest
 
+    val rewardProgressions: List<String>
+        get() = emptyList()
+
 }

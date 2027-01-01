@@ -8,6 +8,8 @@ import com.titaniumPolitics.game.core.ReadOnly.DTH
 import com.titaniumPolitics.game.core.ReadOnly.IDTH
 import com.titaniumPolitics.game.core.ReadOnly.S_PER_HR
 import com.titaniumPolitics.game.core.ReadOnly.constInt
+import com.titaniumPolitics.game.core.ProgressionKeys.EXAMINE_ANY
+import com.titaniumPolitics.game.core.ProgressionKeys.NEW_AGENDA_ANY
 import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.core.gameActions.Wait
 import com.titaniumPolitics.game.debugTools.Logger
@@ -1275,8 +1277,6 @@ class GameEngine(val gameState: GameState) {
             // Filter actions for the player based on unlocked progressions.
             if (character == gameState.playerName && !gameState.debugDisableProgressionCheck) {
                 val progressionGates = mapOf(
-                    "Examine" to "Examine",
-                    "PrepareInfo" to "Examine",
                     "InvestigateAccidentScene" to "InvestigateAccident",
                     "ClearAccidentScene" to "InvestigateAccident",
                     "UnofficialResourceTransfer" to "UnofficialResourceTransfer",
@@ -1287,13 +1287,16 @@ class GameEngine(val gameState: GameState) {
                     "HireDirector" to "Management",
                     "Salary" to "Management",
                     "Resign" to "Management",
-                    "NewAgenda" to "NewAgenda",
-                    "AddInfo" to "NewAgenda",
-                    "Feast" to "NewAgenda",
-                    "AnnounceInfo" to "NewAgenda",
                     "ConstructionProject" to "ConstructionProject"
                 )
                 actions.removeIf { action ->
+                    if (action == "Examine" || action == "PrepareInfo") {
+                        return@removeIf gameState.progression.none { it in EXAMINE_ANY }
+                    }
+                    if (action in setOf("NewAgenda", "AddInfo", "Feast", "AnnounceInfo")) {
+                        return@removeIf gameState.progression.none { it in NEW_AGENDA_ANY } &&
+                            !gameState.progression.contains("Management")
+                    }
                     val required = progressionGates[action]
                     required != null && !gameState.progression.contains(required)
                 }

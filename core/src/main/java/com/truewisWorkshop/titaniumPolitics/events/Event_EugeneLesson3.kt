@@ -8,7 +8,7 @@ import kotlinx.serialization.Transient
 /**
  * Eugene's third and final political practice lesson.
  * Requires even higher mutual trust with Eugene (mutuality >= 65).
- * Completing this lesson unlocks the "NewAgenda" progression,
+ * Completing this lesson unlocks advanced agenda progressions,
  * allowing the player to propose meeting agendas beyond simple praise.
  */
 @Serializable
@@ -21,6 +21,13 @@ class Event_EugeneLesson3 : EventObject(ReadOnly.questProp("EugeneLesson3-name")
         tgtPlace = "educationHeadquarters",
         tgtCharacters = listOf("Eugene"),
     )
+    override val rewardProgressions = listOf(
+        "NewAgenda-ProofOfWork",
+        "NewAgenda-Denounce",
+        "NewAgenda-PraiseParty",
+        "NewAgenda-DenounceParty",
+        "NewAgenda-Promise",
+    )
 
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "educationHeadquarters" &&
@@ -28,9 +35,11 @@ class Event_EugeneLesson3 : EventObject(ReadOnly.questProp("EugeneLesson3-name")
             parent.getMutuality("Eugene", parent.playerName) >= 65.0
         ) {
             onPlayDialogue("EugeneAndPoliticalPractices3")
-            parent.unlockProgression("NewAgenda")
+            rewardProgressions.forEach { parent.unlockProgression(it) }
             deactivate()
         }
     }
 
 }
+
+
