@@ -1,7 +1,6 @@
-(rui should have both resource information of her workplace and Lynn's action information of official resource transfer)
 ENTER Lynn
 ENTER Rui
-Rui: Lynn. These logistics reports — the resource intake numbers don't match the distribution records.
+Rui: Lynn. These logistics reports—the resource intake numbers do not match the distribution records.
 Lynn: Reporting errors happen. The forms are old.
 Rui, confused: It's a consistent gap. Every cycle, about three percent of incoming supplies is unaccounted for.
 Lynn: Could be spoilage. Could be miscounting at the intake end.

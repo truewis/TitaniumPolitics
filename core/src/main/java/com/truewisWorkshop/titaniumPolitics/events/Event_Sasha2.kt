@@ -1,7 +1,10 @@
 package com.titaniumPolitics.game.events
 
+import com.titaniumPolitics.game.core.Information
+import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.gameActions.Wait
 import com.titaniumPolitics.game.ui.Quest
 import com.titaniumPolitics.game.ui.widget.SimpleTextTooltipUI
 import kotlinx.serialization.Serializable
@@ -31,6 +34,21 @@ class Event_Sasha2 : EventObject(ReadOnly.questProp("Sasha2-name"), true), IQues
             pendingRequestCount() >= 10
         ) {
             onPlayDialogue("Sasha2")
+            val disclosureInfo = Information(
+                author = "Sasha",
+                creationTime = parent.time,
+                type = InformationType.ACTION,
+                tgtTime = parent.time,
+                tgtPlace = parent.player.place.name,
+                tgtCharacter = "Sasha",
+                action = Wait("Sasha", parent.player.place.name),
+                description = "SashaPetitionDisclosure"
+            ).also {
+                it.knownTo += parent.playerName
+                it.rememberedBy += parent.playerName
+                parent.addInformation(it)
+            }
+            parent.eventSystem.add(Event_Sasha2Decision(disclosureInfo.name, parent.time))
             parent.eventSystem.add(Event_Sasha3())
             deactivate()
         }
