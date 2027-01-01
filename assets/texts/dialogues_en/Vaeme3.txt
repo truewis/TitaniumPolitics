@@ -6,7 +6,8 @@ Rui, annoyed: The signatures are all from people who've since transferred depart
 Vaeme, confused: Coincidence.
 Rui: You've been having other people sign off on your resource transfers for two cycles.
 Vaeme, smile: I've been fostering collaborative relationships across divisions.
-Rui, annoyed: You've been making other people do your administrative work and taking credit.
-Vaeme, laugh: Look, the point is, the work gets done. Isn't that what matters?
+Rui, annoyed: You've been making other people do your administrative work and taking credit. And I have evidence that some inventory numbers are just made up completely.
+Vaeme, laugh: Look, the point is, the work gets done. Isn't that what matters? Alina asked you for numbers, not the absolutely correct and precise numbers beyond your ability.
+Vaeme, smile: You can always fill the missing items in later if they become a problem.
 Rui: I'm starting to understand your "mentorship."
-Vaeme, smile: And you're learning faster than I expected. Come back when you're ready for the final lesson. I think you're almost there.
+Vaeme, smile: And you're learning faster than I expected. Politics is not quite like engineering, huh? Come back when you're ready for the final lesson. I think you're almost there.

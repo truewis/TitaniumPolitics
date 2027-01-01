@@ -2,10 +2,15 @@ ENTER Vaeme
 ENTER Rui
 Vaeme, smile: Rui! Just the person I was looking for. You know, running infrastructure is more than just fixing pipes.
 Rui: Is it?
-Vaeme, smile: Of course. The real work is in the paperwork. Official resource transfers, allocation reports — the engine of everything.
-Rui, confused: I thought the engine of everything was the actual infrastructure.
-Vaeme, laugh: Ha! You have spirit. That's why I like you. Listen, I've been thinking — I should mentor you. Resource management, officially speaking.
-Rui: You want to teach me?
-Vaeme, smile: Think of it as collaboration between colleagues. I help you grow, you get the experience. Everyone wins.
-Rui, annoyed: When you say everyone wins, you mean you too, somehow.
-Vaeme, smile: Naturally. Come find me here and we'll get started.
+Vaeme, smile: Of course. The real work is in the paperwork. Official resource transfers, worker allocation reports, and so on. That is how people assess your work!
+Rui, annoyed: Those are not real work. A metric becomes useless when it becomes the end goal, not a mean.
+Vaeme, laugh: Ha! We've disagreed on this matter since eternity. Well, not trying to downplay your intelligence, but see who's the vice division leader now!
+Rui, annoyed: You're trying to teach me?
+Vaeme, laugh: No, no one can teach Doctor Smartass Rui! But I can help you with Alina's survey.
+Vaeme, smile: Think of it as collaboration between classmates, like the group projects we had in the engineering school! I help you grow, you get the experience. Everyone wins.
+Rui, annoyed: Ah, yes. Those group projects where I did all the calculation, draw plots, collected numbers, and you didn't even show up once.
+Rui, annoyed: Of course, except the last day when you showed up in a suit and a tie, gave absolutely fabulous presentation with bullshit buzzwords, and convinced everyone that you're the leader of the project.
+Vaeme, smile: Not again, Rui. Someone has to do the smooth talk anyway, and I just happened to like it better than diagonalizing matrices.
+Vaeme: I know that with numbers you can convince people that you are correct after all, but wouldn't it be better if you could achieve the same without getting people angry? Come find me here and we'll get started.
+Rui: I don't need your help.
+Vaeme, smile: For sure you'd need the vice division leader's help! See you soon.

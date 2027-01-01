@@ -1,3 +1,4 @@
+(End of this dialogue creates a specific action information piece of sasha for rui. Rui should either cover up Sasha or report the information to one of the safety officers. Create a timed quest with such condition, either praise sasha or denounce sasha with this information, and create different outcome dialogues with different rewards.)
 ENTER Sasha
 ENTER Rui
 Sasha, annoyed: Director. About yesterday — I want to clarify that I follow procedure exactly.

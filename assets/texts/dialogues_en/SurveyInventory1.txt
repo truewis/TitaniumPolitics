@@ -4,3 +4,5 @@ Alina: You are going to survey the inventory of our workplaces.
 Alina: To remind you, there are nine workplaces in total. Two construction yards, three recycling facilities, two electrolysis stations, two water reservoirs.
 Rui: That must take a while, but I can do that.
 Alina: Exactly. I'll give you two days. Report to me back in our daily meetings.
+Rui, confused: I'll be really honest with you, two days seem a bit short notice
+Alina: Well, you'll get it later, Rui. It's the nature of this kind of survey. You gotta look at everywhere at once otherwise things will move around and you'll lose them. Now go!
