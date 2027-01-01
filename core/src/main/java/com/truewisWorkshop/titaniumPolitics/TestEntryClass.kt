@@ -103,6 +103,7 @@ class TestEntryClass @JvmOverloads constructor(private val simulationDays: Int =
             "time\tmeetingType\tspeaker\tinfoKey\tisAdHominem\tdirection\n"
         )
         gState.onStart.forEach { it() }
+        traceTrades()
         val engine = GameEngine(gState)
         observeMeetingOutcomes(gState)
         val firstPhaseElapsed = engine.runUntil(2)
@@ -129,6 +130,90 @@ class TestEntryClass @JvmOverloads constructor(private val simulationDays: Int =
         PrivateMeetingAgendaPlannerInstrumentation.writeReport(File(gState.workingDirectory))
         println("HEADLESS_COMPLETE days=$simulationDays time=${gState.time} directory=${File(directory).absolutePath}")
         Gdx.app.exit()
+    }
+
+    private fun traceTrades() {
+        val trace = File(directory, "trade_trace.tsv")
+        trace.writeText("time\tevent\tactor\tmeeting\tdetail\n")
+        val seen = hashSetOf<String>()
+        fun write(event: String, actor: String, detail: String) = trace.appendText(
+            "${gState.time}\t$event\t$actor\t${gState.characters[actor]?.currentMeeting?.ID.orEmpty()}\t$detail\n"
+        )
+        GameEngine.onBeforeNonPlayerCharacterAction += { action ->
+            val actor = action.sbjCharacter
+            val routines = (gState.nonPlayerAgents[actor] as? NonPlayerAgent)?.routines.orEmpty()
+            routines.filterIsInstance<com.titaniumPolitics.game.core.NPCRoutines.BuyRoutine>().forEach {
+                if (seen.add(it.ID)) write(
+                    "buy_seen", actor,
+                    "${it.buyResource}|${it.buyAmount}|${runCatching { it.tradeCharacter }.getOrNull()}"
+                )
+            }
+            action.speechKey?.let { write(it, actor, action.javaClass.simpleName) }
+            gState.requests.values.filter {
+                it.origin.startsWith("routine.BuyRoutine.") && it.isPendingFor(actor)
+            }.forEach {
+                val window = when {
+                    it.matchesExecutionTime(gState.time, ReadOnly.constInt("CommandExecuteTolerance")) -> "open"
+                    gState.time > (it.executeTime ?: Int.MAX_VALUE) -> "closed"
+                    else -> return@forEach
+                }
+                val trust = it.issuedBy.sumOf { by -> gState.getMutuality(actor, by) } / it.issuedBy.size
+                val gate = "window=$window|trusted=${trust > it.difficulty(gState)}" +
+                    "|stock=${it.hasShipmentStock(actor, gState)}|atPlace=${action.tgtPlace == it.action.tgtPlace}"
+                if (seen.add("${it.name}|$gate")) write(
+                    "gate", actor,
+                    "${it.name}|$gate|trust=$trust|difficulty=${it.difficulty(gState)}|due=${it.executeTime}|" +
+                        "work=${routines.any { r -> r is com.titaniumPolitics.game.core.NPCRoutines.WorkRoutine }}"
+                )
+            }
+            if (action.speechKey == "Trade-AskCounteroffer") {
+                action.sbjCharacter.let { buyer ->
+                    gState.characters[buyer]!!.currentMeeting?.agendas
+                        ?.mapNotNull { it.attachedRequest }
+                        ?.filter { it.origin == "routine.BuyRoutine.private_trade" && buyer in it.issuedBy }
+                        ?.forEach {
+                            val seller = it.issuedTo.single()
+                            val character = gState.characters[seller]!!
+                            val goods = gState.characters[buyer]!!.resources.filter { r -> r.key != "energy" }
+                            write(
+                                "valuation", seller,
+                                "ask=${-character.actionValue(it.action)}|buyerGoods=${character.itemValue(goods)}" +
+                                    "|goods=${goods.toHashMap()}|sellerStock=${character.resources["ration"]}" +
+                                    "|difficulty=${it.difficulty(gState)}|trust=${gState.getMutuality(seller, buyer)}"
+                            )
+                        }
+                }
+            }
+            when (action) {
+                is com.titaniumPolitics.game.core.gameActions.Talk -> if (routines.any {
+                        it is com.titaniumPolitics.game.core.NPCRoutines.AttendPrivateMeetingRoutine &&
+                            it.toWho == action.who &&
+                            it.agenda?.attachedRequest?.origin?.startsWith("routine.BuyRoutine.") == true
+                    }
+                ) write("talk", actor, action.who)
+
+                is com.titaniumPolitics.game.core.gameActions.NewAgenda -> action.agenda.attachedRequest
+                    ?.takeIf { it.origin.startsWith("routine.BuyRoutine.") }?.let {
+                        val transfer = it.action as? com.titaniumPolitics.game.core.gameActions.UnofficialResourceTransfer
+                        write(
+                            "propose", actor,
+                            "${it.origin}|${it.issuedTo}|${transfer?.resources?.toHashMap() ?: it.action}"
+                        )
+                    }
+
+                is AddInfo -> action.agenda.attachedRequest
+                    ?.takeIf { it.origin.startsWith("routine.BuyRoutine.") }?.let {
+                        write("support", actor, "${it.origin}|before=${action.agenda.persuasiveness}")
+                    }
+
+                is com.titaniumPolitics.game.core.gameActions.UnofficialResourceTransfer -> write(
+                    "transfer", actor,
+                    "${action.requestName}|${action.toWhere}|${action.resources.toHashMap()}"
+                )
+
+                else -> Unit
+            }
+        }
     }
 
     private fun meetingMetricKey(meeting: Meeting): String =

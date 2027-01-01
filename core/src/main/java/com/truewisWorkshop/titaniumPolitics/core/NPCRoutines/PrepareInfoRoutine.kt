@@ -7,7 +7,10 @@ import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
 
 @Serializable
-class PrepareInfoRoutine(val includePrivateMeetingAgendas: Boolean = false) : Routine() {
+class PrepareInfoRoutine(
+    val includePrivateMeetingAgendas: Boolean = false,
+    val additionalInfoKeys: List<String> = emptyList()
+) : Routine() {
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
         if (place != "home_${name}") {
             if (subroutines.none { it is MoveRoutine })
@@ -26,6 +29,8 @@ class PrepareInfoRoutine(val includePrivateMeetingAgendas: Boolean = false) : Ro
             ).also {
                 it.injectParent(gState)
                 it.recommendKeys(includePrivateMeetingAgendas)
+                additionalInfoKeys.filterNot { key -> key in it.newSetOfPrepInfoKeys }
+                    .forEach(it.newSetOfPrepInfoKeys::add)
             }
         }
         Logger.write("$name: Cannot move to home_${name}. Terminating the prepareInfoRoutine......")

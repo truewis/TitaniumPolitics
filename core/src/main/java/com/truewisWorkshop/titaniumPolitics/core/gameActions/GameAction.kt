@@ -80,6 +80,8 @@ sealed class GameAction() {
      */
     @Transient
     var invalidReason = ""
+    @Transient
+    var speechKey: String? = null
     fun reason(predicate: Boolean, reasonKey: String): Boolean {
         if (!predicate) {
             invalidReason = ReadOnly.prop(reasonKey)

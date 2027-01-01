@@ -182,13 +182,17 @@ sealed class MeetingRoutine : Routine() {
         if (requests.isEmpty()) return null
 
         //Compute the aggregate value of the requests.
-        val totalValue = requests.sumOf { char.actionValue(it!!.action) }
+        val totalValue = -requests.sumOf { char.actionValue(it!!.action) }
+        if (totalValue <= 0.0) return null
+        val isTrade = requests.any { it!!.origin == BuyRoutine.TRADE_ORIGIN }
 
         //Compute the total item value of each of the issuers.
         val issuers = requests.flatMap { it!!.issuedBy }.distinct()
         val issuersItemValues =
             issuers
-                .map { n1 -> Pair(n1, char.itemValue(gState.characters[n1]!!.resources)) }
+                .map { n1 ->
+                    Pair(n1, char.itemValue(gState.characters[n1]!!.resources.filter { it.key != "energy" }))
+                }
 
         val issuersActionValues =
             issuers
@@ -201,13 +205,13 @@ sealed class MeetingRoutine : Routine() {
         //If the maximum value is 0, then there is no matching request.
         if (maxItemValue <= 0 && maxActionValue <= 0) return null
 
-        if (maxItemValue > maxActionValue) {
+        if (maxItemValue >= maxActionValue) {
 
             //Find the issuer with the highest item value.
             val bestIssuer = issuersItemValues.maxByOrNull { it.second }?.first ?: return null
 
             //If the best issuer's item value is higher than the total value of the requests, propose a new agenda to match the requests.
-            if (issuersItemValues.maxOf { it.second } > totalValue) {
+            if (issuersItemValues.maxOf { it.second } >= totalValue) {
 
                 //Pick resources from the best issuer until the total value of the requests is met.
                 val resourcesToTransfer = gState.characters[bestIssuer]!!.resources
@@ -221,31 +225,30 @@ sealed class MeetingRoutine : Routine() {
                 var remainingValue = totalValue
                 for (resource in sortedResources) {
                     if (remainingValue <= 0) break
-                    val amount = min(
-                        gState.characters[bestIssuer]!!.resources[resource],
-                        remainingValue
-                    )
+                    val unitValue = char.itemValue(resource)
+                    if (unitValue <= 0.0) continue
+                    val amount = min(gState.characters[bestIssuer]!!.resources[resource], remainingValue / unitValue)
                     if (amount > 0) {
                         resourcesToTransferMap[resource] = amount
-                        remainingValue -= amount * char.itemValueModifier(resource)
+                        remainingValue -= amount * unitValue
                     }
                 }
 
-                if (resourcesToTransferMap.isNotEmpty())
+                if (resourcesToTransferMap.isNotEmpty() && remainingValue <= 1e-8)
                     NewAgenda(name, place, gState).also {
                         it.agenda = MeetingAgenda(
                             AgendaType.REQUEST,
                             author = name,
                             attachedRequest = Request(
                                 action = UnofficialResourceTransfer(
-                                    bestIssuer, "home_$bestIssuer", fromHome = true,
+                                    bestIssuer, place, fromHome = true,
                                     toWhere = "home_$name",
                                     resources = Resources(resourcesToTransferMap)
                                 ),
                                 issuedTo = hashSetOf(bestIssuer),
                                 issuedBy = hashSetOf(name),
-                                executeTime = gState.time,
-                                origin = "routine.MeetingRoutine.resource_counteroffer"
+                                executeTime = gState.time + if (isTrade) 2 * ReadOnly.IDTH else 0,
+                                origin = if (isTrade) BuyRoutine.COUNTEROFFER_ORIGIN else "routine.MeetingRoutine.resource_counteroffer"
                             )
                         )
                         if (it.isValid())
@@ -257,7 +260,7 @@ sealed class MeetingRoutine : Routine() {
             val bestActionIssuer = issuersActionValues.maxByOrNull { it.second }?.first ?: return null
             val action = askForValuableAction(bestActionIssuer, name) ?: return null
 
-            if (gState.characters[bestActionIssuer]!!.actionValue(action) >= totalValue) {
+            if (char.actionValue(action) >= totalValue) {
                 NewAgenda(name, place, gState).also {
                     it.agenda = MeetingAgenda(
                         AgendaType.REQUEST,
@@ -266,8 +269,8 @@ sealed class MeetingRoutine : Routine() {
                             action = action,
                             issuedTo = hashSetOf(bestActionIssuer),
                             issuedBy = hashSetOf(name),
-                            executeTime = gState.time,
-                            origin = "routine.MeetingRoutine.action_counteroffer"
+                            executeTime = gState.time + if (isTrade) 2 * ReadOnly.IDTH else 0,
+                            origin = if (isTrade) BuyRoutine.COUNTEROFFER_ORIGIN else "routine.MeetingRoutine.action_counteroffer"
                         )
                     )
                     if (it.isValid())

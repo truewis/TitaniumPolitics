@@ -17,6 +17,13 @@ object SpeechInterpreter {
 
     fun actionLines(action: GameAction, gameState: GameState, meeting: Meeting?): List<SpeechLine> {
         val counterpart = inferCounterpart(action, meeting)
+        action.speechKey?.let { key ->
+            return listOf(SpeechLine(
+                action.sbjCharacter,
+                ReadOnly.scriptForCharacter(action.sbjCharacter, key)
+                    .format(ReadOnly.charProp(counterpart ?: action.sbjCharacter))
+            ))
+        }
         val rareKey = findRareKey(action.sbjCharacter, counterpart, gameState, action::class.simpleName ?: "")
         val rareLines = rareKey?.let { scriptedLines(action.sbjCharacter, counterpart, it, action.sbjCharacter) }.orEmpty()
         if (rareLines.isNotEmpty()) {

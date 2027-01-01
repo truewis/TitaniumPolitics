@@ -25,9 +25,13 @@ class AttendPrivateMeetingRoutine(
     }
 
     private var hasUnresolvedAgenda = agenda != null
+    private var tradeAsked = false
+    private var tradeCounterHandedOff = false
+    private var tradeAccepted = false
+    private var tradeAcceptanceAnnounced = false
+    private var tradeSellerFollowupRequested = false
     // Store the meeting name when this routine becomes active. If the meeting name
     // changes afterwards, the routine should terminate.
-    @kotlinx.serialization.Transient
     private var initialMeetingName: String? = null
     override val meetingName: String
         get() = scheduledMeetingName
@@ -46,6 +50,9 @@ class AttendPrivateMeetingRoutine(
         if (meeting.currentSpeaker != name || subroutines.isNotEmpty()) return null
         if (hasUnresolvedAgenda)
             return null //until my agenda is resolved, don't engage in other topics.
+        if (agenda?.attachedRequest?.origin == BuyRoutine.TRADE_ORIGIN ||
+            (!tradeCounterHandedOff && tradeRequestFor(name) != null)
+        ) return null
         supportProofOfWork(name)?.let { return it }
         //If there is a current agenda from someone I like, try to support it.
         //If there is a current agenda from someone I dislike, try to oppose it.
@@ -87,10 +94,15 @@ class AttendPrivateMeetingRoutine(
     override fun meetingControl(name: String, place: String): Routine? {
         // Record the meeting name when this routine first starts so we can detect
         // later if the meeting name changes and terminate the routine.
-        if (initialMeetingName == null) initialMeetingName = meetingName
+        if (initialMeetingName == null) {
+            initialMeetingName = meetingName.takeUnless { it == "NonExistentMeeting" }
+        }
         //////////////////////Routine End Condition Check/////////////////////////
         if (condition(name)) {
             if (hasAttended && !hasUnresolvedAgenda) return success() else return failed()
+        }
+        if (gState.characters[name]!!.currentMeeting?.let { gState.meetingName(it) } == meetingName) {
+            hasAttended = true
         }
         //////////////////////////////////////////////////////////////////////////
         //If there is no ongoing meeting, check if there is a scheduled meeting with the specified name or the character to meet.
@@ -128,7 +140,14 @@ class AttendPrivateMeetingRoutine(
         if (hasUnresolvedAgenda && agenda != null && meeting.agendas.any { it === agenda || it == agenda }) {
             hasUnresolvedAgenda = false
         }
+        val ownTrade = agenda?.takeIf { it.attachedRequest?.origin == BuyRoutine.TRADE_ORIGIN }
+        if (ownTrade != null && !hasUnresolvedAgenda) {
+            return negotiateTrade(name, place, ownTrade)
+        }
         if (meeting.currentSpeaker != name) {
+            if (!tradeCounterHandedOff && tradeRequestFor(name) != null &&
+                meeting.startTime + 2 * ReadOnly.IDTH > gState.time
+            ) return Wait(name, place)
             if (sharedMeetingEndCondition()) //Leave the meeting if it is boring or it is getting too long.
                 return LeaveMeeting(name, place)
             return interceptCondition(name, place, agenda.takeIf { hasUnresolvedAgenda })
@@ -146,6 +165,17 @@ class AttendPrivateMeetingRoutine(
                 }
             } else {
                 //No particular intention
+                val trade = tradeRequestFor(name)
+                if (trade != null && !tradeCounterHandedOff) {
+                    val buyer = trade.attachedRequest!!.issuedBy.singleOrNull()
+                    if (buyer != null && buyer in meeting.currentCharacters) {
+                        if (tradeCounterofferFor(buyer, name) == null) {
+                            matchRequests(name, place)?.let { return it }
+                        }
+                        tradeCounterHandedOff = true
+                        return EndSpeech(name, place, buyer, gState)
+                    }
+                }
 
                 //0. Execute a command if there is any. Here, we can move to the place actively if the command is not in the current place.
                 //If there is a command that is within the set time window, issued party is trusted enough, and seems to be executable at some place(AvailableActions), start execution routine.
@@ -163,16 +193,87 @@ class AttendPrivateMeetingRoutine(
             }
 
             endMeetingIfLowAttention(name, place)?.let { return it }
-            //If nothing else to talk about, end the speech. The next speaker is the character with the highest mutuality.
             return EndSpeech(
                 name, place, meeting.currentCharacters.minus(name)
                     .maxByOrNull { gState.getMutuality(name, it) }!!,
                 gState
             )
+        }
+    }
 
+    private fun tradeRequestFor(seller: String): MeetingAgenda? =
+        meeting.agendas.firstOrNull {
+            it.attachedRequest?.let { request ->
+                request.origin == BuyRoutine.TRADE_ORIGIN && seller in request.issuedTo
+            } == true
         }
 
+    private fun tradeCounterofferFor(buyer: String, seller: String): MeetingAgenda? =
+        meeting.agendas.firstOrNull {
+            it.attachedRequest?.let { request ->
+                request.origin == BuyRoutine.COUNTEROFFER_ORIGIN &&
+                    request.issuedBy == setOf(seller) && request.issuedTo == setOf(buyer)
+            } == true
+        }
 
+    private fun negotiateTrade(name: String, place: String, original: MeetingAgenda): GameAction {
+        val seller = original.attachedRequest!!.issuedTo.single()
+        if (meeting.currentSpeaker != name) {
+            if (meeting.startTime + 2 * ReadOnly.IDTH <= gState.time) return LeaveMeeting(name, place)
+            return Wait(name, place)
+        }
+        if (!tradeAsked && seller in meeting.currentCharacters) {
+            tradeAsked = true
+            return EndSpeech(name, place, seller, gState).apply { speechKey = "Trade-AskCounteroffer" }
+        }
+
+        val counteroffer = tradeCounterofferFor(name, seller)
+        if (counteroffer != null && !tradeAccepted) {
+            val character = gState.characters[name]!!
+            val value = character.actionValue(original.attachedRequest!!.action) +
+                character.actionValue(counteroffer.attachedRequest!!.action)
+            if (value < -1e-8) {
+                return LeaveMeeting(name, place, gState).apply { speechKey = "Trade-RejectCounteroffer" }
+            }
+            tradeAccepted = true
+        }
+
+        val presented = meeting.agendas.flatMap { it.informationKeys }.toSet() + meeting.informationPresenters.keys
+        val character = gState.characters[name]!!
+        val currentOriginal = meeting.agendas.firstOrNull {
+            it.attachedRequest?.let { request ->
+                request.origin == BuyRoutine.TRADE_ORIGIN &&
+                    name in request.issuedBy && seller in request.issuedTo
+            } == true
+        }
+        val targets = listOfNotNull(currentOriginal, counteroffer)
+        for (target in targets) {
+            val info = gState.informations.entries
+                .asSequence()
+                .filter { name in it.value.knownTo && it.key !in presented }
+                .map { it.key to target.effectivityScore(gState, meeting, it.value, character) }
+                .filter { it.second > 0 }
+                .maxByOrNull { it.second } ?: continue
+            val action = AddInfo(name, place, info.first, meeting.agendas.indexOf(target), gState)
+            if (action.isValid()) {
+                if (tradeAccepted && !tradeAcceptanceAnnounced) {
+                    tradeAcceptanceAnnounced = true
+                    action.speechKey = "Trade-AcceptCounteroffer"
+                }
+                return action
+            }
+        }
+        if (counteroffer != null && !tradeSellerFollowupRequested && seller in meeting.currentCharacters) {
+            tradeSellerFollowupRequested = true
+            return EndSpeech(name, place, seller, gState).apply {
+                if (!tradeAcceptanceAnnounced) {
+                    tradeAcceptanceAnnounced = true
+                    speechKey = "Trade-AcceptCounteroffer"
+                }
+            }
+        }
+        endMeetingIfLowAttention(name, place)?.let { return it }
+        return EndSpeech(name, place, seller, gState)
     }
 
     override fun joinMeetingActions(name: String, place: String): GameAction? {

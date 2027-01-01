@@ -3,80 +3,120 @@ package com.titaniumPolitics.game.core.NPCRoutines
 import com.titaniumPolitics.game.core.AgendaType
 import com.titaniumPolitics.game.core.Character
 import com.titaniumPolitics.game.core.InformationType
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.MeetingAgenda
+import com.titaniumPolitics.game.core.Party
+import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.Request
 import com.titaniumPolitics.game.core.Resources
 import com.titaniumPolitics.game.core.gameActions.GameAction
 import com.titaniumPolitics.game.core.gameActions.UnofficialResourceTransfer
 import com.titaniumPolitics.game.core.gameActions.Wait
+import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
 
 @Serializable
 class BuyRoutine(val buyResource: String, val buyAmount: Double) : Routine() {
     lateinit var tradeCharacter: String
+    private var examinedEvidence = false
+    private var meetingAttempted = false
+
     override fun newRoutineCondition(name: String, place: String, subroutines: List<Routine>): Routine? {
         if (buyResource == "energy") return failed()
-        //Try to trade for resources
-        //Select a character to trade with, based on the information known to the character.
-
-        val info = gState.informations.values.filter {
-            it.type == InformationType.RESOURCES && it.tgtCharacter != null && it.tgtCharacter != name && it.resources.containsKey(
-                buyResource
-            ) && it.resources[buyResource] > buyAmount && it.knownTo.contains(
-                name
-            )
+        if (subroutines.isNotEmpty()) return null
+        if (meetingAttempted) return success()
+        val active = gState.activeCharacters
+        if (!::tradeCharacter.isInitialized) {
+            val info = gState.informations.values.filter {
+                it.type == InformationType.RESOURCES && it.tgtCharacter != null && it.tgtCharacter != name &&
+                    active[it.tgtCharacter]?.type?.let { type -> type != Character.Type.ANON } == true &&
+                    it.resources.containsKey(buyResource) && it.resources[buyResource] >= buyAmount &&
+                    name in it.knownTo
+            }
+            val storeServer = gState.parties.values.firstOrNull { party ->
+                party.type == Party.Type.WORKPLACE && party.treasurer != null && party.treasurer != name &&
+                    active[party.treasurer]?.type?.let { it != Character.Type.ANON } == true &&
+                    party.home?.let { home ->
+                        gState.places[home]?.let { it.responsibleDivision == null && buyResource in it.name }
+                    } == true
+            }?.treasurer
+            tradeCharacter = when {
+                storeServer != null -> storeServer
+                info.isNotEmpty() -> info.random().tgtCharacter!!
+                else -> active.keys.filter { it != name && active[it]!!.type != Character.Type.ANON }
+                    .randomOrNull() ?: run {
+                        Logger.write("$name cannot find anyone to ask for $buyResource.", Logger.LogLevel.INFO)
+                        return failed()
+                    }
+            }
         }
 
-        // For luxury resources, prefer the server (treasurer) at the appropriate private store.
-        val storeServer = gState.parties.values.firstOrNull { party ->
-            party.type == com.titaniumPolitics.game.core.Party.Type.WORKPLACE &&
-                party.treasurer != null &&
-                party.treasurer != name &&
-                party.home != null &&
-                gState.places.containsKey(party.home) &&
-                gState.places[party.home]!!.responsibleDivision == null &&
-                //Name contains buyResource, i.e. fineFoodStore
-                gState.places[party.home]!!.name.contains(buyResource)
-        }?.treasurer
-
-        tradeCharacter = when {
-            storeServer != null -> storeServer // Prefer store server for this luxury resource
-            info.isNotEmpty() -> info.random().tgtCharacter!! // Otherwise use known information
-            else -> gState.activeCharacters.keys.filter { it != name && gState.characters[it]!!.type != Character.Type.ANON }
-                .random()
+        if (tradeCharacter !in active) {
+            Logger.write("$name cannot trade with inactive character $tradeCharacter.", Logger.LogLevel.INFO)
+            return failed()
+        }
+        val requestAgenda = createAgenda(name, place)
+        val preview = Meeting(
+            gState.time, Meeting.MeetingType.TALK,
+            hashSetOf(name, tradeCharacter), place,
+            currentCharacters = hashSetOf(name, tradeCharacter)
+        ).apply { currentSpeaker = name }
+        val buyer = gState.characters[name]!!
+        fun supportingEvidence(): Pair<List<String>, Int> {
+            val hypothetical = requestAgenda.copy(informationKeys = arrayListOf())
+            val selected = arrayListOf<String>()
+            var strength = 0
+            while (strength < requestAgenda.passThreshold) {
+                val best = gState.informations.entries.asSequence()
+                    .filter { name in it.value.knownTo && it.key !in selected }
+                    .map { (key, information) ->
+                        val score = hypothetical.effectivityScore(gState, preview, information, buyer)
+                        key to if (score > 0 && key !in buyer.preparedInfoKeys) score + 1 else score
+                    }
+                    .filter { it.second > 0 }
+                    .maxByOrNull { it.second } ?: break
+                selected += best.first
+                hypothetical.informationKeys += best.first
+                strength += best.second
+            }
+            return selected to strength
+        }
+        val preparedPlan = supportingEvidence()
+        if (preparedPlan.second < requestAgenda.passThreshold) {
+            if (!examinedEvidence && buyer.currentMeeting == null) {
+                examinedEvidence = true
+                return CollectAgendaEvidenceRoutine("home_$name", InformationType.RESOURCES)
+            }
+            Logger.write("$name cannot find supporting information for the $buyResource purchase.", Logger.LogLevel.INFO)
+            return failed()
+        }
+        if (preparedPlan.first.any { it !in buyer.preparedInfoKeys }) {
+            return PrepareInfoRoutine(additionalInfoKeys = preparedPlan.first)
         }
 
-
-        //FindCharacter
-        // if the character is not in the same place.
-        if (place != gState.places.values.find { it.characters.contains(tradeCharacter) }!!.name) {
+        if (place != active[tradeCharacter]!!.place.name) {
             return FindCharacterRoutine(tradeCharacter)
         } else {
-            //Only if there is no ongoing meeting, start a meeting with the character to trade.
-            return AttendPrivateMeetingRoutine(
-                tradeCharacter, MeetingAgenda(
-                    AgendaType.REQUEST, name, attachedRequest = Request(
-                        UnofficialResourceTransfer(
-                            tradeCharacter,
-                            tgtPlace = place,
-                            "home_$name",
-                            true,
-                            Resources(
-                                buyResource to
-                                    buyAmount
-                            )
-                        )//Created a command to transfer the resource.
-                        ,
-                        issuedTo = hashSetOf(tradeCharacter),
-                        issuedBy = hashSetOf(name),
-                        executeTime = gState.time,
-                        origin = "routine.BuyRoutine.private_trade"
-                    )
-                )
-            )
-            //Since this is a request, the success of this routine cannot be known because it is up to tradeCharacter whether they send resource or not.
-
+            meetingAttempted = true
+            return AttendPrivateMeetingRoutine(tradeCharacter, requestAgenda)
         }
+    }
+
+    private fun createAgenda(name: String, place: String) = MeetingAgenda(
+        AgendaType.REQUEST, name, attachedRequest = Request(
+            UnofficialResourceTransfer(
+                tradeCharacter, place, "home_$name", true, Resources(buyResource to buyAmount)
+            ),
+            issuedTo = hashSetOf(tradeCharacter),
+            issuedBy = hashSetOf(name),
+            executeTime = gState.time + 2 * ReadOnly.IDTH,
+            origin = TRADE_ORIGIN
+        )
+    )
+
+    companion object {
+        const val TRADE_ORIGIN = "routine.BuyRoutine.private_trade"
+        const val COUNTEROFFER_ORIGIN = "routine.BuyRoutine.counteroffer"
     }
 
     override fun execute(name: String, place: String): GameAction {

@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.core.gameActions
 
 import com.titaniumPolitics.game.core.*
+import com.titaniumPolitics.game.core.NPCRoutines.BuyRoutine
 import com.titaniumPolitics.game.core.AgendaType.*
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
@@ -73,7 +74,15 @@ data class NewAgenda(override val sbjCharacter: String, override val tgtPlace: S
         val additionalNomination = mt.type == Meeting.MeetingType.DIVISION_LEADER_ELECTION &&
             agenda.type == NOMINATE && mt.nominationFinishedTime == null &&
             mt.currentAgenda?.type == NOMINATE
-        if (!reason(intercepting || mt.currentAgenda == null || additionalNomination, "newAgenda-CurrentAgendaExists"))
+        val currentTrade = mt.currentAgenda?.attachedRequest
+        val counteroffer = agenda.attachedRequest
+        val tradeCounteroffer = mt.type == Meeting.MeetingType.TALK &&
+            agenda.type == REQUEST && currentTrade?.origin == BuyRoutine.TRADE_ORIGIN &&
+            counteroffer?.origin == BuyRoutine.COUNTEROFFER_ORIGIN &&
+            sbjCharacter in currentTrade.issuedTo &&
+            counteroffer.issuedTo == currentTrade.issuedBy &&
+            counteroffer.issuedBy == currentTrade.issuedTo
+        if (!reason(intercepting || mt.currentAgenda == null || additionalNomination || tradeCounteroffer, "newAgenda-CurrentAgendaExists"))
             return false
         if (!reason(mt.agendas.size < 4, "newAgenda-AgendaLimit"))
             return false //Idea Draft: A meeting can have at most 4 agendas.

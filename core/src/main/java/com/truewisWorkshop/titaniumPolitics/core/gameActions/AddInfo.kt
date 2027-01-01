@@ -8,6 +8,7 @@ import com.titaniumPolitics.game.core.InformationType
 import com.titaniumPolitics.game.core.MeetingAttention
 import com.titaniumPolitics.game.core.MutualityMatrix
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.NPCRoutines.BuyRoutine
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -30,7 +31,8 @@ data class AddInfo(
     }
 
     val agenda
-        get() = meeting.currentAgenda ?: throw IllegalStateException("No current agenda in meeting.")
+        get() = if (agendaIndex >= 0) meeting.agendas[agendaIndex]
+        else meeting.currentAgenda ?: throw IllegalStateException("No current agenda in meeting.")
     val info
         get() = parent.informations[infoKey]!!
     val meeting
@@ -88,6 +90,7 @@ data class AddInfo(
     }
 
     override fun execute() {
+        if (agendaIndex >= 0) meeting.setCurrentAgenda(agenda)
         val effectivity = effectivity()
         val newsDegree =
             1.0 - meeting.currentCharacters.intersect(info.knownTo).size / (.0 + meeting.currentCharacters.size)
@@ -122,6 +125,15 @@ data class AddInfo(
             newlyInformed
         )
         meeting.resolveAgendasByPersuasiveness(parent)
+        val request = targetAgenda.attachedRequest
+        if (meeting.currentAgenda == null && request?.origin == BuyRoutine.TRADE_ORIGIN) {
+            meeting.agendas.firstOrNull { candidate ->
+                candidate.attachedRequest?.let {
+                    it.origin == BuyRoutine.COUNTEROFFER_ORIGIN &&
+                        it.issuedBy == request.issuedTo && it.issuedTo == request.issuedBy
+                } == true
+            }?.let(meeting::setCurrentAgenda)
+        }
         super.execute()
     }
 
@@ -143,8 +155,18 @@ data class AddInfo(
     }
 
     override fun isValid(): Boolean {
-        if (!reason(meeting.currentAgenda != null, "addInfo-noCurrentAgenda"))
+        val selected = if (agendaIndex >= 0) meeting.agendas.getOrNull(agendaIndex) else meeting.currentAgenda
+        if (!reason(selected != null, "addInfo-noCurrentAgenda"))
             return false
+        if (agendaIndex >= 0 && selected !== meeting.currentAgenda) {
+            val request = selected!!.attachedRequest
+            val isBuyer = when (request?.origin) {
+                BuyRoutine.TRADE_ORIGIN -> sbjCharacter in request.issuedBy
+                BuyRoutine.COUNTEROFFER_ORIGIN -> sbjCharacter in request.issuedTo
+                else -> false
+            }
+            if (!reason(isBuyer && meeting.currentSpeaker == sbjCharacter, "addInfo-invalidAgenda")) return false
+        }
         if (!reason(parent.informations[infoKey]?.knownTo?.contains(sbjCharacter) == true, "addInfo-unknownInfo")) return false
         //If the information is already presented in the meeting, it cannot be presented again.
         if (meeting.agendas.any { it.informationKeys.contains(infoKey) })
