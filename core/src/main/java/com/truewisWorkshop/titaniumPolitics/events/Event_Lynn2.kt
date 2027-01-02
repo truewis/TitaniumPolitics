@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.events
 
 import com.titaniumPolitics.game.core.InformationType
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.gameActions.InvestigateAccidentScene
 import com.titaniumPolitics.game.ui.Quest
@@ -28,6 +29,7 @@ class Event_Lynn2 : EventObject(ReadOnly.questProp("Lynn2-name"), true), IQuestE
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "outerBarrierEast" &&
             parent.player.currentMeeting?.currentCharacters?.contains("Lynn") == true &&
+            parent.player.currentMeeting?.type == Meeting.MeetingType.TALK &&
             hasWarehouseAccidentInfoFromHans()
         ) {
             onPlayDialogue("Lynn2")

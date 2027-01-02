@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.events
 
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.ui.Quest
 import com.titaniumPolitics.game.ui.widget.SimpleTextTooltipUI
 import kotlinx.serialization.Serializable
@@ -25,6 +26,7 @@ class Event_Sasha3 : EventObject(ReadOnly.questProp("Sasha3-name"), true), IQues
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "outerBarrierEast" &&
             parent.player.currentMeeting?.currentCharacters?.contains("Sasha") == true &&
+            parent.player.currentMeeting?.type == Meeting.MeetingType.TALK &&
             pendingRequestCount() >= 20 &&
             parent.getMutuality("Sasha", parent.playerName) >= 10.0
         ) {

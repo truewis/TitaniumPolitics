@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.events
 
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.ui.Quest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -32,6 +33,7 @@ class Event_EugeneLesson3 : EventObject(ReadOnly.questProp("EugeneLesson3-name")
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "educationHeadquarters" &&
             parent.player.currentMeeting?.currentCharacters?.contains("Eugene") == true &&
+            parent.player.currentMeeting?.type == Meeting.MeetingType.DIVISION_DAILY_CONFERENCE &&
             parent.getMutuality("Eugene", parent.playerName) >= 65.0
         ) {
             onPlayDialogue("EugeneAndPoliticalPractices3")

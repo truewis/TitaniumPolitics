@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.events
 
 import com.titaniumPolitics.game.core.InformationType
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.ui.Quest
 import com.titaniumPolitics.game.ui.widget.SimpleTextTooltipUI
@@ -30,6 +31,7 @@ class Event_Maisarah3(val searchFrom: Int) : EventObject(ReadOnly.questProp("Mai
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "miningHeadquarters" &&
             parent.player.currentMeeting?.currentCharacters?.contains("Maisarah") == true &&
+            parent.player.currentMeeting?.type == Meeting.MeetingType.TALK &&
             recentMiningEvidenceCount() >= 2 &&
             parent.getMutuality("Maisarah", parent.playerName) >= 20.0
         ) {

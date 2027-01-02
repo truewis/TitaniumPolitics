@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.events
 
 import com.titaniumPolitics.game.core.InformationType
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.ui.Quest
 import kotlinx.serialization.Serializable
@@ -8,8 +9,8 @@ import kotlinx.serialization.Transient
 
 @Serializable
 class Event_Hans4(val searchFrom: Int) : EventObject(ReadOnly.questProp("Hans4-name"), true), IQuestEventObject {
-    private fun hasPreparedAccidentInfo() =
-        parent.player.preparedInfoKeys.mapNotNull { parent.informations[it] }.any { info ->
+    private fun preparedAccidentInfoCount() =
+        parent.player.preparedInfoKeys.mapNotNull { parent.informations[it] }.count { info ->
             info.creationTime > searchFrom &&
                 info.type == InformationType.ACCIDENT &&
                 info.tgtPlace == "outerBarrierEast"
@@ -27,7 +28,8 @@ class Event_Hans4(val searchFrom: Int) : EventObject(ReadOnly.questProp("Hans4-n
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "outerBarrierEast" &&
             parent.player.currentMeeting?.currentCharacters?.contains("Hans") == true
-            && hasPreparedAccidentInfo()
+            && preparedAccidentInfoCount() >= 2
+            && parent.player.currentMeeting?.type == Meeting.MeetingType.TALK
             && parent.getMutuality("Hans", parent.playerName) >= 30.0
         ) {
             onPlayDialogue("Hans4")

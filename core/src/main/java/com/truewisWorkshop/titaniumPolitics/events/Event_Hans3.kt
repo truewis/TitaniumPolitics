@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.events
 
 import com.titaniumPolitics.game.core.InformationType
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.ui.Quest
 import kotlinx.serialization.Serializable
@@ -27,6 +28,7 @@ class Event_Hans3(val searchFrom: Int) : EventObject(ReadOnly.questProp("Hans3-n
         if (parent.player.place.name == "outerBarrierEast" &&
             parent.player.currentMeeting?.currentCharacters?.contains("Hans") == true
             && hasPreparedAccidentInfo()
+            && parent.player.currentMeeting?.type == Meeting.MeetingType.DIVISION_DAILY_CONFERENCE
             && parent.getMutuality("Hans", parent.playerName) >= 10.0
         ) {
             onPlayDialogue("Hans3")

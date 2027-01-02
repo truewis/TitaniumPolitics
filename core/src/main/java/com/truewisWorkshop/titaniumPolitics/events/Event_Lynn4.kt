@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.events
 
 import com.titaniumPolitics.game.core.ReadOnly
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.ui.Quest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -20,6 +21,7 @@ class Event_Lynn4 : EventObject(ReadOnly.questProp("Lynn4-name"), true), IQuestE
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "outerBarrierEast" &&
             parent.player.currentMeeting?.currentCharacters?.contains("Lynn") == true &&
+            parent.player.currentMeeting?.type == Meeting.MeetingType.TALK &&
             parent.getMutuality("Lynn", parent.playerName) >= 30.0
         ) {
             onPlayDialogue("Lynn4")

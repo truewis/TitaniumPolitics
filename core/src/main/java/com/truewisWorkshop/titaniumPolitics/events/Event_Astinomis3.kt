@@ -1,6 +1,7 @@
 package com.titaniumPolitics.game.events
 
 import com.titaniumPolitics.game.core.InformationType
+import com.titaniumPolitics.game.core.Meeting
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.ui.Quest
 import com.titaniumPolitics.game.ui.widget.SimpleTextTooltipUI
@@ -30,6 +31,7 @@ class Event_Astinomis3(val searchFrom: Int) : EventObject(ReadOnly.questProp("As
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "safetyHeadquarters" &&
             parent.player.currentMeeting?.currentCharacters?.contains("Astinomis") == true &&
+            parent.player.currentMeeting?.type == Meeting.MeetingType.DIVISION_DAILY_CONFERENCE &&
             recentSafetyEvidenceCount() >= 2 &&
             parent.getMutuality("Astinomis", parent.playerName) >= 25.0
         ) {

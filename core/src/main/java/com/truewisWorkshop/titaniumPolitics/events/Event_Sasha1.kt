@@ -26,6 +26,7 @@ class Event_Sasha1 : EventObject(ReadOnly.questProp("Sasha1-name"), true), IQues
     override fun exec(a: Int, b: Int) {
         if (parent.player.place.name == "outerBarrierEast" &&
             parent.player.currentMeeting?.currentCharacters?.contains("Sasha") == true &&
+            parent.player.currentMeeting?.type == Meeting.MeetingType.DIVISION_DAILY_CONFERENCE &&
             pendingRequestCount() >= 5
         ) {
             onPlayDialogue("Sasha1")
