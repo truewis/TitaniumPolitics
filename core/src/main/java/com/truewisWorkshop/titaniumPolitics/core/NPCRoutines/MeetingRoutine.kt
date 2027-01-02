@@ -14,6 +14,7 @@ import com.titaniumPolitics.game.core.gameActions.Intercept
 import com.titaniumPolitics.game.core.gameActions.JoinMeeting
 import com.titaniumPolitics.game.core.gameActions.NewAgenda
 import com.titaniumPolitics.game.core.gameActions.Repair
+import com.titaniumPolitics.game.core.gameActions.ShareInformation
 import com.titaniumPolitics.game.core.gameActions.StartMeeting
 import com.titaniumPolitics.game.core.gameActions.UnofficialResourceTransfer
 import com.titaniumPolitics.game.core.gameActions.Wait
@@ -198,9 +199,45 @@ sealed class MeetingRoutine : Routine() {
             issuers
                 .map { n1 -> Pair(n1, askForValuableAction(n1, name)?.let { char.actionValue(it) } ?: .0) }
 
+        val issuersInformationValues =
+            issuers.map { issuer ->
+                val informationValue = gState.informations.values
+                    .asSequence()
+                    .filter { issuer in it.knownTo }
+                    .maxOfOrNull { char.infoValue(it) } ?: .0
+                Pair(issuer, informationValue)
+            }
+
 
         val maxItemValue = issuersItemValues.maxOfOrNull { it.second } ?: 0.0
         val maxActionValue = issuersActionValues.maxOfOrNull { it.second } ?: 0.0
+        val maxInformationValue = issuersInformationValues.maxOfOrNull { it.second } ?: 0.0
+
+        if (maxInformationValue >= maxItemValue && maxInformationValue >= maxActionValue &&
+            maxInformationValue >= totalValue
+        ) {
+            val bestIssuer = issuersInformationValues.maxByOrNull { it.second }?.first ?: return null
+            val information = gState.informations.values
+                .filter { bestIssuer in it.knownTo }
+                .maxByOrNull { char.infoValue(it) } ?: return null
+            val value = char.infoValue(information)
+            if (value >= totalValue) {
+                NewAgenda(name, place, gState).also {
+                    it.agenda = MeetingAgenda(
+                        AgendaType.REQUEST,
+                        author = name,
+                        attachedRequest = Request(
+                            action = ShareInformation(name, place, information.name, bestIssuer, gState),
+                            issuedTo = hashSetOf(bestIssuer),
+                            issuedBy = hashSetOf(name),
+                            executeTime = gState.time + if (isTrade) 2 * ReadOnly.IDTH else 0,
+                            origin = if (isTrade) BuyRoutine.COUNTEROFFER_ORIGIN else "routine.MeetingRoutine.information_counteroffer"
+                        )
+                    )
+                    if (it.isValid()) return it
+                }
+            }
+        }
 
         //If the maximum value is 0, then there is no matching request.
         if (maxItemValue <= 0 && maxActionValue <= 0) return null

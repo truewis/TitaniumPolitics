@@ -16,7 +16,12 @@ import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
 
 @Serializable
-class BuyRoutine(val buyResource: String, val buyAmount: Double) : Routine() {
+class BuyRoutine(
+    val buyResource: String,
+    val buyAmount: Double,
+    val destinationPlace: String? = null,
+    val reason: String = "life_support"
+) : Routine() {
     lateinit var tradeCharacter: String
     private var examinedEvidence = false
     private var meetingAttempted = false
@@ -36,16 +41,29 @@ class BuyRoutine(val buyResource: String, val buyAmount: Double) : Routine() {
             val storeServer = gState.parties.values.firstOrNull { party ->
                 party.type == Party.Type.WORKPLACE && party.treasurer != null && party.treasurer != name &&
                     active[party.treasurer]?.type?.let { it != Character.Type.ANON } == true &&
+                    active[party.treasurer]!!.resources[buyResource] >= buyAmount &&
                     party.home?.let { home ->
                         gState.places[home]?.let { it.responsibleDivision == null && buyResource in it.name }
                     } == true
             }?.treasurer
             tradeCharacter = when {
                 storeServer != null -> storeServer
-                info.isNotEmpty() -> info.random().tgtCharacter!!
+                info.isNotEmpty() -> info
+                    .mapNotNull { it.tgtCharacter }
+                    .distinct()
+                    .filter { active[it]?.resources?.get(buyResource) ?: 0.0 >= buyAmount }
+                    .maxByOrNull {
+                        val candidate = active[it]!!
+                        gState.getMutuality(name, it) +
+                            candidate.resources[buyResource] / (buyAmount + 1.0) +
+                            candidate.itemValue(buyResource)
+                    } ?: info.random().tgtCharacter!!
                 else -> active.keys.filter { it != name && active[it]!!.type != Character.Type.ANON }
-                    .randomOrNull() ?: run {
-                        Logger.write("$name cannot find anyone to ask for $buyResource.", Logger.LogLevel.INFO)
+                    .map { it to active[it]!!.resources[buyResource] }
+                    .filter { it.second > 0.0 }
+                    .maxWithOrNull(compareBy<Pair<String, Double>> { gState.getMutuality(name, it.first) }
+                        .thenBy { it.second })?.first ?: run {
+                        Logger.write("$name cannot find a stock of $buyResource to purchase.", Logger.LogLevel.INFO)
                         return failed()
                     }
             }
@@ -105,7 +123,11 @@ class BuyRoutine(val buyResource: String, val buyAmount: Double) : Routine() {
     private fun createAgenda(name: String, place: String) = MeetingAgenda(
         AgendaType.REQUEST, name, attachedRequest = Request(
             UnofficialResourceTransfer(
-                tradeCharacter, place, "home_$name", true, Resources(buyResource to buyAmount)
+                tradeCharacter,
+                place,
+                destinationPlace ?: "home_$name",
+                true,
+                Resources(buyResource to buyAmount)
             ),
             issuedTo = hashSetOf(tradeCharacter),
             issuedBy = hashSetOf(name),

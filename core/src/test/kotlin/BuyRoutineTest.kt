@@ -15,6 +15,78 @@ import java.util.Locale
 
 class BuyRoutineTest {
     @Test
+    fun waterAndAllConfiguredResourcesUseGeneralMarketAndScarcityValues() = withState { state ->
+        val buyer = state.player
+        buyer.reliant = 2
+        buyer.resources["water"] = 0.0
+        buyer.resources["ration"] = 0.0
+        assertTrue(buyer.itemValueModifier("water") > 1.0)
+        assertTrue(buyer.itemValueModifier("ration") > 1.0)
+        assertTrue(buyer.itemValue("water") > 0.0)
+        assertTrue(buyer.itemValue("fineFood") >= 0.0)
+
+        val waterRoutine = BuyRoutine("water", 3.0).apply {
+            injectParent(state)
+            tradeCharacter = state.activeCharacters.values
+                .first { it.name != buyer.name && it.type != Character.Type.ANON }.name
+        }
+        assertEquals("water", waterRoutine.buyResource)
+        assertEquals(3.0, waterRoutine.buyAmount, 1e-8)
+    }
+
+    @Test
+    fun illegalActionInformationIsValuedMoreThanOrdinaryActionInformation() = withState { state ->
+        val character = state.player
+        val ordinary = Information(
+            type = InformationType.ACTION,
+            action = Repair(character.name, "squareNorth", "0", state)
+        )
+        val illegal = Information(
+            type = InformationType.ACTION,
+            action = UnofficialResourceTransfer(
+                character.name, "squareNorth", "home_${character.name}",
+                false, Resources("ration" to 5.0)
+            )
+        )
+        assertTrue(character.infoValue(illegal) > character.infoValue(ordinary))
+
+        val resources = Information(
+            type = InformationType.RESOURCES,
+            resources = Resources("ration" to 50.0)
+        )
+        assertTrue(character.infoValue(resources) > 0.0)
+    }
+
+    @Test
+    fun shareInformationActionTransfersKnowledgeAndHasActionValueForBothSides() = withState { state ->
+        val buyer = state.player
+        val seller = state.activeCharacters.values
+            .first { it.name != buyer.name && it.type != Character.Type.ANON }
+        val info = Information(
+            type = InformationType.RESOURCES,
+            tgtCharacter = seller.name,
+            tgtPlace = seller.place.name,
+            resources = Resources("diamond" to 2.0)
+        ).apply {
+            knownTo.add(seller.name)
+        }
+        state.addInformation(info)
+
+        val share = ShareInformation(
+            seller.name,
+            seller.place.name,
+            info.name,
+            buyer.name,
+            state
+        )
+        assertTrue(share.isValid())
+        assertTrue(seller.actionValue(share) < 0.0)
+        assertTrue(buyer.actionValue(share) > 0.0)
+        share.execute()
+        assertTrue(buyer.name in info.knownTo)
+    }
+
+    @Test
     fun sellerSelectionUsesKnownInformationAndRemainsStableDuringSearch() = withState { state ->
         val buyer = state.player
         val seller = state.activeCharacters.values.first { it.name != buyer.name && it.type != Character.Type.ANON }
@@ -182,6 +254,11 @@ class BuyRoutineTest {
         buyer.resources.keys.toList().forEach { buyer.resources[it] = 0.0 }
         val sellerRoutine = AttendPrivateMeetingRoutine(scheduledMeetingName = context.meeting.ID).apply { injectParent(state) }
         assertNull(sellerRoutine.newRoutineCondition(seller.name, seller.place.name, emptyList()))
+        val firstAction = sellerRoutine.execute(seller.name, seller.place.name)
+        if (firstAction is NewAgenda) {
+            assertTrue(firstAction.isValid())
+            firstAction.execute()
+        }
         val handoff = sellerRoutine.execute(seller.name, seller.place.name) as EndSpeech
         assertEquals(buyer.name, handoff.nextSpeaker)
         handoff.execute()

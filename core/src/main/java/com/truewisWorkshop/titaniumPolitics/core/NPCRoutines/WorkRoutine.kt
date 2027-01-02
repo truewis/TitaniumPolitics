@@ -12,6 +12,7 @@ import com.titaniumPolitics.game.core.Party
 import com.titaniumPolitics.game.core.ReadOnly
 import com.titaniumPolitics.game.core.Request
 import com.titaniumPolitics.game.core.Resources
+import com.titaniumPolitics.game.core.PrivateMeetingAgendaSupportPlanner
 import com.titaniumPolitics.game.core.ReadOnly.constInt
 import com.titaniumPolitics.game.core.gameActions.AnnounceInfo
 import com.titaniumPolitics.game.core.gameActions.Examine
@@ -519,6 +520,34 @@ class WorkRoutine(var workplace: String) : Routine() {
                                         )
                                     }
                                 }
+                            } else {
+                                val hourlyDemand = max(
+                                    apparatus.hourlyOperationResource[res] * ReadOnly.S_PER_HR,
+                                    1.0
+                                )
+                                val deficit = max(hourlyDemand * 10 - place1.resources[res], hourlyDemand)
+                                if (subroutines.none { it is BuyRoutine } &&
+                                    gState.requests.values.none {
+                                        !it.completed && name in it.issuedBy &&
+                                            (it.action as? UnofficialResourceTransfer)?.resources?.containsKey(res) == true
+                                    }
+                                ) {
+                                    val urgency = PRIORITY_WORK + 150 +
+                                        maxOf(0, (100 - place1.resources[res] / hourlyDemand.toDouble().coerceAtLeast(1.0)).toInt())
+                                            .coerceAtMost(99)
+                                    val capturedPlace = place1.name
+                                    val capturedResource = res
+                                    val capturedDeficit = deficit
+                                    candidates += Pair({
+                                        transferResourceTimer = gState.time
+                                        BuyRoutine(
+                                            capturedResource,
+                                            capturedDeficit,
+                                            destinationPlace = capturedPlace,
+                                            reason = "project_or_operation"
+                                        )
+                                    }, urgency)
+                                }
                             }
                         }
                     }
@@ -538,6 +567,31 @@ class WorkRoutine(var workplace: String) : Routine() {
                         place1.workplaceParty != null && !place1.workers.isNullOrEmpty()) {
                         // Urgency rises as durability drops further below the threshold.
                         val urgency = PRIORITY_WORK + 300 + (70 - apparatus.durability).toInt()
+                        val repairLevel = Repair.checkRepairLevel(apparatus).first
+                        apparatus.requiredResourcePerRepair.getOrNull(repairLevel)?.forEach { (resource, required) ->
+                            if (resource != "energy") {
+                                val deficit = (required - place1.resources[resource]).coerceAtLeast(0.0)
+                                if (deficit > 1e-6 && subroutines.none { it is BuyRoutine } &&
+                                    gState.requests.values.none {
+                                        !it.completed && name in it.issuedBy &&
+                                            (it.action as? UnofficialResourceTransfer)?.resources?.containsKey(resource) == true
+                                    }
+                                ) {
+                                    val capturedResource = resource
+                                    val capturedDeficit = deficit
+                                    val capturedPlace = place1.name
+                                    candidates += Pair({
+                                        repairApparatusTimer = gState.time
+                                        BuyRoutine(
+                                            capturedResource,
+                                            capturedDeficit,
+                                            destinationPlace = capturedPlace,
+                                            reason = "anticipate_repair"
+                                        )
+                                    }, urgency)
+                                }
+                            }
+                        }
                         if (urgency > repairUrgency) {
                             val capturedApparatus = apparatus
                             val capturedPlace1 = place1
@@ -616,6 +670,30 @@ class WorkRoutine(var workplace: String) : Routine() {
                                 action.tgtPlace == managed.name && action.apparatusName == template.name
                             } == true
                     }) return@forEach
+                template.requiredResourcePerRepair.lastOrNull()?.forEach { (resource, required) ->
+                    if (resource != "energy") {
+                        val deficit = (required * 10.0 - managed.resources[resource]).coerceAtLeast(0.0)
+                        if (deficit > 1e-6 && subroutines.none { it is BuyRoutine } &&
+                            gState.requests.values.none {
+                                !it.completed && name in it.issuedBy &&
+                                    (it.action as? UnofficialResourceTransfer)?.resources?.containsKey(resource) == true
+                            }
+                        ) {
+                            val capturedResource = resource
+                            val capturedDeficit = deficit
+                            val capturedPlace = managed.name
+                            candidates += Pair({
+                                constructionTimer = gState.time
+                                BuyRoutine(
+                                    capturedResource,
+                                    capturedDeficit,
+                                    destinationPlace = capturedPlace,
+                                    reason = "anticipate_construction"
+                                )
+                            }, PRIORITY_WORK + 200)
+                        }
+                    }
+                }
                 candidates += Pair({
                     constructionTimer = gState.time
                     if (engineer.name == name) StartConstructionRoutine(managed.name, template.name)
@@ -691,6 +769,11 @@ class WorkRoutine(var workplace: String) : Routine() {
         } else {
             emptyList()
         }
+        val privateAgendaPredictions = if (shouldCollectAgendaEvidence || shouldEvaluatePreparation) {
+            PrivateMeetingAgendaSupportPlanner.predictFor(gState, name)
+        } else {
+            emptyList()
+        }
         val imminentStaffing = agendaPredictions.filter {
             it.agenda.author == name &&
                 it.agenda.attachedRequest?.origin == "routine.LeadDivisionMeetingRoutine.project_staffing" &&
@@ -718,7 +801,14 @@ class WorkRoutine(var workplace: String) : Routine() {
         }
 
         if (shouldCollectAgendaEvidence) {
-            (urgentCollectionNeed ?: AgendaSupportPlanner.nextInformationNeed(gState, name, agendaPredictions))?.let { need ->
+            val need = urgentCollectionNeed
+                ?: AgendaSupportPlanner.nextInformationNeed(gState, name, agendaPredictions)
+                ?: PrivateMeetingAgendaSupportPlanner.nextInformationNeed(
+                    gState,
+                    name,
+                    privateAgendaPredictions
+                )
+            need?.let {
                 val urgency = PRIORITY_WORK + if (need == urgentCollectionNeed) 490 else 120
                 candidates += Pair(
                     {
@@ -733,11 +823,22 @@ class WorkRoutine(var workplace: String) : Routine() {
 
         //10. Prepare likely agenda evidence before an upcoming meeting.
         if (shouldEvaluatePreparation) {
-            val predictedInfoKeys = AgendaSupportPlanner.recommendInformationKeys(
-                gState,
-                name,
-                agendaPredictions
-            )
+            val predictedInfoKeys = linkedSetOf<String>().apply {
+                addAll(
+                    AgendaSupportPlanner.recommendInformationKeys(
+                        gState,
+                        name,
+                        agendaPredictions
+                    )
+                )
+                addAll(
+                    PrivateMeetingAgendaSupportPlanner.recommendInformationKeys(
+                        gState,
+                        name,
+                        privateAgendaPredictions
+                    )
+                )
+            }
             val agendaEvidenceNeedsPreparation =
                 predictedInfoKeys.any { it !in character.preparedInfoKeys }
             val urgentStaffingPreparation = imminentStaffing.any { prediction ->
@@ -771,7 +872,7 @@ class WorkRoutine(var workplace: String) : Routine() {
                 candidates += Pair(
                     {
                         try_prepare_info += 1
-                        PrepareInfoRoutine().apply { priority = urgency }
+                        PrepareInfoRoutine(includePrivateMeetingAgendas = true).apply { priority = urgency }
                     },
                     urgency
                 )

@@ -9,11 +9,14 @@ import com.titaniumPolitics.game.core.gameActions.InvestigateAccidentScene
 import com.titaniumPolitics.game.core.gameActions.NewAgenda
 import com.titaniumPolitics.game.core.gameActions.OfficialResourceTransfer
 import com.titaniumPolitics.game.core.gameActions.Repair
+import com.titaniumPolitics.game.core.gameActions.ShareInformation
+import com.titaniumPolitics.game.core.gameActions.Suicide
 import com.titaniumPolitics.game.core.gameActions.UnofficialResourceTransfer
 import com.titaniumPolitics.game.debugTools.Logger
 import kotlinx.serialization.Serializable
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.abs
 
 @Serializable
 class Character : GameStateElement() {
@@ -264,7 +267,10 @@ class Character : GameStateElement() {
                 (reliant) / (resources["ration"] + 1.0),
                 1.0
             )//1 kg of ration is enough for 1 people for a day.
-            "water" -> max((reliant) / (resources["water"] + 1.0), 1.0)//1 kg of water is enough for 1 people for a day.
+            "water" -> return max(
+                (reliant) / (resources["water"] + 1.0),
+                1.0
+            )//1 kg of water is enough for 1 people for a day.
         }
         return 1.0 //TODO: Implement item value modifier based on the character's trait.
     }
@@ -275,6 +281,49 @@ class Character : GameStateElement() {
         val ret = parent.getMarketPrice(item)
         return ret * itemValueModifier(item)
 
+    }
+
+    /** Value an information item as a barter asset, normalized to mutuality units. */
+    fun infoValue(info: Information): Double {
+        val freshness = (info.life / const("InfoLifetime")).coerceIn(0.0, 1.0)
+        if (freshness <= 0.0) return 0.0
+
+        var value = when (info.type) {
+            InformationType.RESOURCES -> itemValue(info.resources)
+                .coerceAtMost(const("mutualityMax").toDouble())
+            InformationType.APPARATUS -> {
+                val durability = info.variables["durability"] ?: return 0.0
+                val urgency = ((const("DurabilityMax") - durability) / const("DurabilityMax")).coerceIn(0.0, 1.0)
+                8.0 * urgency
+            }
+            InformationType.HUMAN_RESOURCES -> info.amount / max(reliant.toDouble(), 1.0) * 10.0
+            InformationType.CASUALTY, InformationType.ACCIDENT, InformationType.SOUND ->
+                (info.amount.coerceAtLeast(1).toDouble()).coerceAtMost(20.0)
+            InformationType.MUTUALITY -> abs(
+                (2.0 * info.amount - const("mutualityMax") - const("mutualityMin")) /
+                    (const("mutualityMax") - const("mutualityMin"))
+            ) * 12.0
+            InformationType.PARTY_MUTUALITY -> 10.0
+            InformationType.TRAIT -> 6.0
+            InformationType.ACTION -> {
+                val action = info.action
+                if (action != null) {
+                    val actionValue = abs(actionValue(action))
+                    val illegalPenalty = when (action) {
+                        is Arrest, is BlockAccess, is Suicide -> 15.0
+                        is UnofficialResourceTransfer -> if (!action.fromHome) 12.0 else 3.0
+                        else -> 0.0
+                    }
+                    max(actionValue, illegalPenalty)
+                } else 4.0
+            }
+        }
+        value *= freshness
+        if (info.author != null && info.author != name) {
+            val trust = parent.getMutNorm(name, info.author!!)
+            value *= (0.5 + (trust.coerceIn(-1.0, 1.0) + 1.0) * 0.25)
+        }
+        return value.coerceIn(0.0, const("mutualityMax").toDouble())
     }
 
     fun actionValue(action: GameAction): Double {
@@ -295,6 +344,20 @@ class Character : GameStateElement() {
                     onSpeech.forEach {
                         it("ActionValue-UnofficialResourceTransfer", ret)
                     }
+                    return ret
+                }
+            }
+
+            is ShareInformation -> {
+                val information = parent.informations[action.infoKey]
+                if (action.sbjCharacter == name && information != null) {
+                    val ret = -infoValue(information)
+                    onSpeech.forEach { it("ActionValue-ShareInformation", ret) }
+                    return ret
+                }
+                if (action.recipient == name && information != null) {
+                    val ret = infoValue(information)
+                    onSpeech.forEach { it("ActionValue-ShareInformation", ret) }
                     return ret
                 }
             }
